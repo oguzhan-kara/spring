@@ -1,0 +1,159 @@
+# ╔══════════════════════════════════════════════════════════════════════════════╗
+# ║                    POSTGRESQL PROFILI AYARLARI                                ║
+# ╠══════════════════════════════════════════════════════════════════════════════╣
+# ║ Production benzeri veritabani yapilandirmasi.                                ║
+# ║ Oracle ile benzer ozellikler sunar.                                          ║
+# ╚══════════════════════════════════════════════════════════════════════════════╝
+#
+# POSTGRESQL vs ORACLE KARSILASTIRMASI
+# ====================================
+#
+# ┌─────────────────────────────────────────────────────────────────────────────┐
+# │  Ozellik              │  PostgreSQL         │  Oracle                      │
+# ├─────────────────────────────────────────────────────────────────────────────┤
+# │  Lisans               │  Ucretsiz           │  Cok pahali                  │
+# │  ACID                 │  Tam destek         │  Tam destek                  │
+# │  Stored Procedures    │  PL/pgSQL           │  PL/SQL                      │
+# │  Triggers             │  Var                │  Var                         │
+# │  Partitioning         │  Var                │  Var                         │
+# │  Replication          │  Var                │  Var                         │
+# │  JSON Support         │  Cok iyi            │  Iyi                         │
+# │  Full Text Search     │  Dahili             │  Oracle Text                 │
+# └─────────────────────────────────────────────────────────────────────────────┘
+#
+# ING'DE VERITABANI KULLANIMI
+# ===========================
+# ING genellikle Oracle kullanir. Ancak:
+# - Oracle lisansi cok pahali (yilda milyonlarca dolar)
+# - PostgreSQL ucretsiz ve kurumsal kalitede
+# - JPA/Hibernate sayesinde kod AYNI kalir
+# - Sadece connection string ve dialect degisir
+#
+# BAGLANTI AYARLARI
+# =================
+
+spring:
+  datasource:
+    # ╔════════════════════════════════════════════════════════════════════════╗
+    # ║                         JDBC URL FORMATI                                ║
+    # ╠════════════════════════════════════════════════════════════════════════╣
+    # ║ jdbc:postgresql://host:port/database                                   ║
+    # ║                                                                        ║
+    # ║ Ornekler:                                                              ║
+    # ║ - jdbc:postgresql://localhost:5432/ingbank     (lokal)                ║
+    # ║ - jdbc:postgresql://db.ing.com:5432/corpbank   (production)           ║
+    # ║ - jdbc:postgresql://postgresql:5432/ingbank    (Docker network)       ║
+    # ║                                                                        ║
+    # ║ ORACLE ICIN (referans):                                               ║
+    # ║ jdbc:oracle:thin:@//host:1521/servicename                             ║
+    # ╚════════════════════════════════════════════════════════════════════════╝
+    url: jdbc:postgresql://localhost:5432/ingbank
+    username: inguser
+    password: ingpass123
+    driver-class-name: org.postgresql.Driver
+
+    # ╔════════════════════════════════════════════════════════════════════════╗
+    # ║                    HIKARI CONNECTION POOL                               ║
+    # ╠════════════════════════════════════════════════════════════════════════╣
+    # ║ HikariCP, en hizli JDBC connection pool kutuphanesidir.                ║
+    # ║ Spring Boot 2.x'den itibaren varsayilan olarak kullanilir.            ║
+    # ║                                                                        ║
+    # ║ CONNECTION POOL NEDIR?                                                 ║
+    # ║ ─────────────────────                                                  ║
+    # ║ Veritabani baglantilari olusturmak pahali bir islemdir.               ║
+    # ║ Connection pool, baglantilari onbellekte tutar ve tekrar kullanir.   ║
+    # ║                                                                        ║
+    # ║ Pool olmadan:                                                          ║
+    # ║   Her istek -> Yeni baglanti ac -> Islem yap -> Baglantiyi kapat     ║
+    # ║   (Yavas ve kaynak tuketir)                                           ║
+    # ║                                                                        ║
+    # ║ Pool ile:                                                              ║
+    # ║   Uygulama baslar -> N baglanti olustur (pool)                        ║
+    # ║   Her istek -> Havuzdan baglanti al -> Islem yap -> Havuza geri ver  ║
+    # ║   (Cok hizli)                                                         ║
+    # ╚════════════════════════════════════════════════════════════════════════╝
+    hikari:
+      # Pool adi (monitoring icin)
+      pool-name: INGBankHikariPool
+      # Maksimum havuz boyutu
+      maximum-pool-size: 10
+      # Minimum bosta bekleyen baglanti sayisi
+      minimum-idle: 5
+      # Baglanti timeout (ms) - 30 saniye
+      connection-timeout: 30000
+      # Bos baglantinin ne kadar suredyaşayacagi (ms) - 10 dakika
+      idle-timeout: 600000
+      # Baglantinin maksimum omru (ms) - 30 dakika
+      max-lifetime: 1800000
+      # Test sorgusu (baglantinin canli oldugunu kontrol eder)
+      connection-test-query: SELECT 1
+
+  # H2 Console'u kapat (PostgreSQL kullaniyoruz)
+  h2:
+    console:
+      enabled: false
+
+  # ╔════════════════════════════════════════════════════════════════════════════╗
+  # ║                         JPA / HIBERNATE AYARLARI                           ║
+  # ╚════════════════════════════════════════════════════════════════════════════╝
+  jpa:
+    # ╔════════════════════════════════════════════════════════════════════════╗
+    # ║                        DDL-AUTO STRATEJILERI                            ║
+    # ╠════════════════════════════════════════════════════════════════════════╣
+    # ║ none        : Hicbir sey yapma (production icin onerilen)             ║
+    # ║ validate    : Entity ile tabloyu karsilastir, fark varsa hata ver     ║
+    # ║ update      : Eksik kolonlari/tablolari ekle (var olanlara dokunma)   ║
+    # ║ create      : Her baslatmada tablolari yeniden olustur                ║
+    # ║ create-drop : Baslatmada olustur, kapanista sil                       ║
+    # ║                                                                        ║
+    # ║ PRODUCTION UYARISI:                                                    ║
+    # ║ ───────────────────                                                    ║
+    # ║ Production'da ASLA create veya update kullanmayin!                    ║
+    # ║ Schema degisiklikleri icin Flyway veya Liquibase kullanin.            ║
+    # ║                                                                        ║
+    # ║ Development'ta 'update' veya 'create-drop' kullanabilirsiniz.         ║
+    # ╚════════════════════════════════════════════════════════════════════════╝
+    hibernate:
+      ddl-auto: update  # Development icin, production'da 'none' veya 'validate'
+
+    # SQL loglarini goster (development icin)
+    show-sql: true
+
+    properties:
+      hibernate:
+        # SQL'i guzel formatla
+        format_sql: true
+        # ╔════════════════════════════════════════════════════════════════════╗
+        # ║                      HIBERNATE DIALECT                              ║
+        # ╠════════════════════════════════════════════════════════════════════╣
+        # ║ Dialect, Hibernate'in hangi veritabanina ozel SQL uretecegini     ║
+        # ║ belirler. Her veritabaninin kendine ozgu SQL varyasyonlari var.   ║
+        # ║                                                                    ║
+        # ║ Ornekler:                                                          ║
+        # ║ - PostgreSQL: org.hibernate.dialect.PostgreSQLDialect             ║
+        # ║ - Oracle 12c: org.hibernate.dialect.Oracle12cDialect              ║
+        # ║ - MySQL 8:    org.hibernate.dialect.MySQL8Dialect                 ║
+        # ║ - H2:         org.hibernate.dialect.H2Dialect                     ║
+        # ║                                                                    ║
+        # ║ DIALECT FARKLARI:                                                  ║
+        # ║ - Pagination (LIMIT/OFFSET vs ROWNUM)                             ║
+        # ║ - Identity generation (SERIAL vs SEQUENCE)                        ║
+        # ║ - String functions (CONCAT vs ||)                                 ║
+        # ╚════════════════════════════════════════════════════════════════════╝
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        # JDBC batch islemleri (performans icin)
+        jdbc:
+          batch_size: 50
+        # Batch insert sirasinda ID generation optimize et
+        order_inserts: true
+        order_updates: true
+
+# ─────────────────────────────────────────────────────────────────────────────────
+# LOGGING - PostgreSQL spesifik
+# ─────────────────────────────────────────────────────────────────────────────────
+logging:
+  level:
+    # PostgreSQL JDBC driver loglari
+    org.postgresql: INFO
+    # HikariCP connection pool loglari
+    com.zaxxer.hikari: DEBUG

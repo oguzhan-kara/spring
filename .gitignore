@@ -1,0 +1,44 @@
+# Maven
+target/
+!.mvn/wrapper/maven-wrapper.jar
+
+# IDE
+.idea/
+*.iml
+*.iws
+.project
+.classpath
+.settings/
+.vscode/
+
+# Compiled files
+*.class
+*.jar
+*.war
+
+# Logs
+*.log
+logs/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Node.js (Frontend)
+node_modules/
+dist/
+.cache/
+
+# Environment
+.env
+.env.local
+*.env
+
+# Test coverage
+coverage/
+*.exec
+
+# Temporary files
+*.tmp
+*.swp
+*~

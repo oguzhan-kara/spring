@@ -1,0 +1,354 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0
+         https://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <!--
+    ╔══════════════════════════════════════════════════════════════════════════════╗
+    ║                           POM.XML NEDIR?                                      ║
+    ╠══════════════════════════════════════════════════════════════════════════════╣
+    ║ POM (Project Object Model) Maven projelerinin yapilandirma dosyasidir.       ║
+    ║ Bu dosyada:                                                                   ║
+    ║   - Proje bilgileri (groupId, artifactId, version)                           ║
+    ║   - Bagimliliklar (dependencies)                                             ║
+    ║   - Build ayarlari                                                           ║
+    ║   - Plugin'ler                                                               ║
+    ║ tanimlanir.                                                                  ║
+    ╚══════════════════════════════════════════════════════════════════════════════╝
+    -->
+
+    <!--
+    PARENT: Spring Boot Starter Parent
+    ===================================
+    Spring Boot'un temel yapilandirmalarini miras aliriz.
+    Bu sayede:
+    - Java versiyonu
+    - Dependency versiyonlari
+    - Plugin ayarlari
+    otomatik olarak yonetilir.
+    -->
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.2.0</version>
+        <relativePath/>
+    </parent>
+
+    <!--
+    PROJE BILGILERI
+    ================
+    groupId    : Sirket/organizasyon tanimi (ters domain notasyonu)
+    artifactId : Proje adi
+    version    : Surum numarasi (SNAPSHOT = gelistirme surumu)
+    -->
+    <groupId>com.ing</groupId>
+    <artifactId>account-service</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+    <name>Account Service</name>
+    <description>ING Corporate Banking - Hesap Yonetimi Servisi</description>
+
+    <!--
+    PROPERTIES
+    ===========
+    Projede kullanilacak degiskenleri tanimlariz.
+    ${java.version} seklinde kullaniriz.
+    -->
+    <properties>
+        <java.version>17</java.version>
+        <springdoc.version>2.3.0</springdoc.version>
+        <lombok.version>1.18.34</lombok.version>
+        <!-- Spring Cloud versiyonu (Spring Boot 3.2.x ile uyumlu) -->
+        <spring-cloud.version>2023.0.0</spring-cloud.version>
+    </properties>
+
+    <!--
+    ╔══════════════════════════════════════════════════════════════════════════════╗
+    ║                    DEPENDENCY MANAGEMENT                                      ║
+    ╠══════════════════════════════════════════════════════════════════════════════╣
+    ║ Spring Cloud BOM (Bill of Materials) kullanarak tum Spring Cloud             ║
+    ║ dependency'lerinin versiyonlarini merkezi olarak yonetiyoruz.                ║
+    ║                                                                              ║
+    ║ BOM Nedir?                                                                   ║
+    ║ - Dependency versiyonlarinin tutuldugu ozel bir POM                          ║
+    ║ - import scope ile dahil edilir                                              ║
+    ║ - Alt dependency'lerde versiyon belirtmeye gerek kalmaz                      ║
+    ╚══════════════════════════════════════════════════════════════════════════════╝
+    -->
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework.cloud</groupId>
+                <artifactId>spring-cloud-dependencies</artifactId>
+                <version>${spring-cloud.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <!--
+    ╔══════════════════════════════════════════════════════════════════════════════╗
+    ║                           DEPENDENCIES (BAGIMLILIKLAR)                        ║
+    ╠══════════════════════════════════════════════════════════════════════════════╣
+    ║ Her dependency'nin ne ise yaradigini acikliyoruz:                            ║
+    ╚══════════════════════════════════════════════════════════════════════════════╝
+    -->
+    <dependencies>
+
+        <!--
+        SPRING BOOT STARTER WEB
+        ========================
+        REST API gelistirmek icin gerekli her sey:
+        - Embedded Tomcat server
+        - Spring MVC
+        - JSON serialization (Jackson)
+
+        Bu dependency olmadan @RestController, @GetMapping gibi
+        annotationlar calismaz!
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+
+        <!--
+        SPRING BOOT STARTER DATA JPA
+        =============================
+        Veritabani islemleri icin:
+        - Hibernate (JPA implementasyonu)
+        - Spring Data JPA (Repository pattern)
+        - Transaction yonetimi
+
+        Entity, Repository gibi kavramlar bu dependency ile gelir.
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-jpa</artifactId>
+        </dependency>
+
+        <!--
+        SPRING BOOT STARTER VALIDATION
+        ===============================
+        Input validasyonu icin:
+        - @NotNull, @NotBlank, @Size, @Email gibi annotationlar
+        - @Valid ile controller'da validasyon
+
+        Kullanici girdilerini dogrulamak icin SART!
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+
+        <!--
+        SPRING BOOT STARTER AMQP (RabbitMQ)
+        ====================================
+        Message Queue entegrasyonu icin:
+        - RabbitTemplate (mesaj gondermek icin)
+        - @RabbitListener (mesaj almak icin)
+
+        Asenkron islemler, event-driven architecture icin kullanilir.
+        Ornek: Hesap olusturulunca bildirim gonder
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-amqp</artifactId>
+        </dependency>
+
+        <!--
+        ╔══════════════════════════════════════════════════════════════════════════╗
+        ║                         DATABASE DEPENDENCIES                             ║
+        ╠══════════════════════════════════════════════════════════════════════════╣
+        ║ JPA sayesinde veritabani degistirildiginde KOD DEGISMEZ!                 ║
+        ║ (Database Agnostic - Veritabani Bagimsiz)                                ║
+        ╚══════════════════════════════════════════════════════════════════════════╝
+        -->
+
+        <!--
+        POSTGRESQL DRIVER
+        ==================
+        Production veritabani icin PostgreSQL driver.
+        Oracle'a benzer ozellikler sunar:
+        - ACID uyumluluk
+        - Transaction isolation levels
+        - Stored procedures
+        - Triggers
+
+        ING'de Oracle kullanilir, ancak PostgreSQL benzer deneyim saglar.
+        Oracle lisansi cok pahali oldugu icin bu projede PostgreSQL kullaniyoruz.
+        -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!--
+        H2 DATABASE
+        ============
+        In-memory veritabani (test ve development icin)
+
+        Avantajlari:
+        - Kurulum gerektirmez
+        - Cok hizli baslar
+        - Unit test icin ideal
+
+        application.yml'de profil ile secim yapilir:
+        - spring.profiles.active=h2     -> H2 kullan
+        - spring.profiles.active=postgres -> PostgreSQL kullan
+        -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!--
+        LOMBOK
+        =======
+        Boilerplate kodu azaltir:
+        - @Getter, @Setter (getter/setter metodlari)
+        - @NoArgsConstructor (bos constructor)
+        - @AllArgsConstructor (tum field'li constructor)
+        - @Builder (builder pattern)
+        - @Data (hepsini bir arada)
+
+        Kod okunurlugunu COKÇA arttirir!
+        -->
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <version>${lombok.version}</version>
+            <optional>true</optional>
+        </dependency>
+
+        <!--
+        SPRINGDOC OPENAPI (Swagger UI)
+        ===============================
+        API dokumantasyonu icin:
+        - Otomatik API dokumanı olusturur
+        - Swagger UI ile test edilebilir arayuz
+        - /swagger-ui.html adresinden erisilebilir
+
+        Frontend gelistiriciler ve QA ekibi icin cok faydali!
+        -->
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+            <version>${springdoc.version}</version>
+        </dependency>
+
+        <!--
+        ╔══════════════════════════════════════════════════════════════════════════╗
+        ║                    EUREKA CLIENT                                          ║
+        ╠══════════════════════════════════════════════════════════════════════════╣
+        ║ Service Discovery icin Eureka Client                                      ║
+        ║                                                                          ║
+        ║ Bu dependency ile servisimiz:                                            ║
+        ║ - Eureka Server'a kendini kaydeder                                       ║
+        ║ - Diger servisleri bulabilir                                             ║
+        ║ - Load balancing yapabilir                                               ║
+        ╚══════════════════════════════════════════════════════════════════════════╝
+        -->
+        <dependency>
+            <groupId>org.springframework.cloud</groupId>
+            <artifactId>spring-cloud-starter-netflix-eureka-client</artifactId>
+        </dependency>
+
+        <!--
+        SPRING BOOT ACTUATOR
+        ====================
+        Production-ready ozellikleri icin:
+        - Health check endpoints (/actuator/health)
+        - Metrics (/actuator/metrics)
+        - Info (/actuator/info)
+
+        Eureka ile birlikte kullanildiginda:
+        - Eureka, /actuator/health ile servis sagligini kontrol eder
+        - Sagliksiz servisler otomatik olarak devre disi birakilir
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+
+        <!--
+        ╔══════════════════════════════════════════════════════════════════════════╗
+        ║                           TEST DEPENDENCIES                               ║
+        ╚══════════════════════════════════════════════════════════════════════════╝
+        -->
+
+        <!--
+        SPRING BOOT STARTER TEST
+        =========================
+        Test yazimi icin gerekli her sey:
+        - JUnit 5 (test framework)
+        - Mockito (mocking framework)
+        - AssertJ (assertions)
+        - Spring Test (integration test)
+
+        scope=test: Sadece test kodunda kullanilir, uretim koduna dahil edilmez
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+    </dependencies>
+
+    <!--
+    BUILD CONFIGURATION
+    ====================
+    Projenin nasil derlenmesi gerektigini belirtir.
+    -->
+    <build>
+        <plugins>
+            <!--
+            MAVEN COMPILER PLUGIN
+            ======================
+            Java derleme ayarlari ve annotation processor'lar icin.
+            Lombok gibi compile-time annotation'lar icin SART!
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.11.0</version>
+                <configuration>
+                    <source>${java.version}</source>
+                    <target>${java.version}</target>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                            <version>${lombok.version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+            <!--
+            SPRING BOOT MAVEN PLUGIN
+            =========================
+            - Executable JAR olusturur
+            - mvn spring-boot:run komutu ile calistirir
+            - Repackage ile fat-jar olusturur (tum dependency'ler dahil)
+            -->
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <excludes>
+                        <exclude>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                        </exclude>
+                    </excludes>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+
+</project>

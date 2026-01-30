@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0
+         https://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <!--
+    ╔══════════════════════════════════════════════════════════════════════════════╗
+    ║                     EUREKA DISCOVERY SERVICE                                  ║
+    ╠══════════════════════════════════════════════════════════════════════════════╣
+    ║ Service Discovery (Servis Kesfi) nedir?                                      ║
+    ║                                                                               ║
+    ║ Microservice mimarisinde servisler dinamik olarak baslar ve durur.           ║
+    ║ IP adresleri ve portlar degisebilir (ozellikle cloud ortamlarinda).          ║
+    ║                                                                               ║
+    ║ Service Discovery, servislerin birbirini BULMASINI saglar.                   ║
+    ║                                                                               ║
+    ║ NASIL CALISIR?                                                               ║
+    ║ 1. Servis basladiginda Eureka Server'a KAYDOLUR (register)                   ║
+    ║ 2. Eureka, tum servislerin listesini tutar                                   ║
+    ║ 3. Bir servis baska servisi cagirmak istediginde Eureka'dan adres alir       ║
+    ║ 4. Servisler periyodik olarak "heartbeat" gonderir (ben yasiyorum)           ║
+    ║ 5. Heartbeat gelmezse servis "down" olarak isaretlenir                       ║
+    ║                                                                               ║
+    ║ ORNEK:                                                                       ║
+    ║ Transaction Service, Account Service'i cagirmak istiyor:                     ║
+    ║ - Eski yontem: http://192.168.1.100:8080/api/accounts (hardcoded IP)         ║
+    ║ - Eureka ile:  http://account-service/api/accounts (servis adi)              ║
+    ║                                                                               ║
+    ║ Eureka, "account-service" adini gercek IP:PORT'a cevirir.                    ║
+    ╚══════════════════════════════════════════════════════════════════════════════╝
+    -->
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.2.0</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.ing</groupId>
+    <artifactId>discovery-service</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+    <name>Discovery Service</name>
+    <description>Eureka Server - Service Discovery for ING Microservices</description>
+
+    <properties>
+        <java.version>17</java.version>
+        <!--
+        SPRING CLOUD VERSION
+        ====================
+        Spring Cloud, microservice patternlerini implement eden kutuphaneler topluluğudur.
+        Spring Boot versiyonu ile uyumlu olmali!
+
+        Spring Boot 3.2.x -> Spring Cloud 2023.0.x (Leyton)
+        Spring Boot 3.1.x -> Spring Cloud 2022.0.x (Kilburn)
+        Spring Boot 2.7.x -> Spring Cloud 2021.0.x (Jubilee)
+        -->
+        <spring-cloud.version>2023.0.0</spring-cloud.version>
+    </properties>
+
+    <dependencies>
+        <!--
+        EUREKA SERVER
+        =============
+        Netflix tarafindan gelistirilen Service Discovery cozumu.
+        Spring Cloud Netflix projesi ile Spring'e entegre edilmis.
+
+        Bu dependency ile:
+        - @EnableEurekaServer annotation'i kullanilabilir
+        - Eureka Dashboard otomatik olusturulur
+        - REST API ile servis listesi sorgulanabilir
+        -->
+        <dependency>
+            <groupId>org.springframework.cloud</groupId>
+            <artifactId>spring-cloud-starter-netflix-eureka-server</artifactId>
+        </dependency>
+    </dependencies>
+
+    <!--
+    DEPENDENCY MANAGEMENT
+    =====================
+    Spring Cloud versiyonlarini yonetir.
+    Her Spring Cloud kutuphanesi icin versiyon belirtmemize gerek kalmaz.
+    -->
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework.cloud</groupId>
+                <artifactId>spring-cloud-dependencies</artifactId>
+                <version>${spring-cloud.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+</project>

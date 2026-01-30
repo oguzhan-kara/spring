@@ -1,0 +1,687 @@
+# ╔══════════════════════════════════════════════════════════════════════════════╗
+# ║                    DOCKER COMPOSE - MICROSERVICE MIMARISI                     ║
+# ╠══════════════════════════════════════════════════════════════════════════════╣
+# ║ Tum servisleri tek komutla yonetmek icin kullanilir.                          ║
+# ║ docker-compose up -d komutu ile tum servisler baslatilir.                     ║
+# ╚══════════════════════════════════════════════════════════════════════════════╝
+#
+# DOCKER NEDIR?
+# =============
+# Docker, uygulamalari container icinde calistirmamizi saglar.
+# Container = Uygulama + Bagimliliklar + Konfigurasyonlar
+#
+# Avantajlari:
+# - "Benim makinemde calisiyor" sorunu ortadan kalkar
+# - Izole ortam (diger uygulamalardan etkilenmez)
+# - Kolay deployment ve scaling
+# - Mikroservis mimarisi icin ideal
+#
+# DOCKER COMPOSE NEDIR?
+# =====================
+# Birden fazla container'i tanimlamak ve yonetmek icin kullanilir.
+# YAML formatinda servisler, network'ler ve volume'lar tanimlanir.
+#
+# Temel komutlar:
+# - docker-compose up -d         : Servisleri baslat (detached mode)
+# - docker-compose up --build    : Yeniden build edip baslat
+# - docker-compose down          : Servisleri durdur
+# - docker-compose logs -f       : Loglari canli takip et
+# - docker-compose ps            : Calisan servisleri listele
+# - docker-compose restart       : Servisleri yeniden baslat
+# - docker-compose exec <servis> sh : Container icine giris
+#
+# MICROSERVICE MIMARISI
+# =====================
+#
+# Bu projede su servisler var:
+#
+# ┌─────────────────────────────────────────────────────────────────────────┐
+# │                              FRONTEND                                   │
+# │                            (React/Vite)                                 │
+# │                            Port: 5173                                   │
+# └───────────────────────────────────┬─────────────────────────────────────┘
+#                                     │
+#                                     ▼
+# ┌─────────────────────────────────────────────────────────────────────────┐
+# │                           API GATEWAY                                   │
+# │                      (Spring Cloud Gateway)                             │
+# │                           Port: 8090                                    │
+# │                                                                         │
+# │  Gorevleri:                                                             │
+# │  - Tek giris noktasi (Single Entry Point)                              │
+# │  - Routing (istekleri dogru servise yonlendir)                         │
+# │  - Load Balancing                                                       │
+# │  - Authentication/Authorization (opsiyonel)                             │
+# │  - Rate Limiting (opsiyonel)                                            │
+# └───────────────────────────────────┬─────────────────────────────────────┘
+#                                     │
+#                                     ▼
+# ┌─────────────────────────────────────────────────────────────────────────┐
+# │                       EUREKA DISCOVERY SERVICE                          │
+# │                          Port: 8761                                     │
+# │                                                                         │
+# │  Gorevleri:                                                             │
+# │  - Servis kaydi (registration)                                          │
+# │  - Servis keşfi (discovery)                                             │
+# │  - Saglik kontrolu (health check)                                       │
+# └───────────────────────────────────┬─────────────────────────────────────┘
+#                                     │
+#          ┌──────────────────────────┼──────────────────────────┐
+#          ▼                          ▼                          ▼
+# ┌─────────────────┐      ┌─────────────────┐      ┌─────────────────┐
+# │ ACCOUNT SERVICE │      │TRANSACTION SVC  │      │NOTIFICATION SVC │
+# │   Port: 8080    │◄────►│   Port: 8081    │      │   Port: 8082    │
+# │                 │      │                 │      │                 │
+# │  - CRUD hesap   │      │  - Para trans.  │      │  - Email/SMS    │
+# │  - H2 Database  │      │  - Feign Client │      │  - RabbitMQ     │
+# └─────────────────┘      └────────┬────────┘      └────────▲────────┘
+#                                   │                        │
+#                                   │    ┌───────────────────┘
+#                                   ▼    │
+#                          ┌─────────────────┐
+#                          │    RABBITMQ     │
+#                          │  Ports: 5672,   │
+#                          │         15672   │
+#                          │                 │
+#                          │ - Message Queue │
+#                          │ - Event Broker  │
+#                          └─────────────────┘
+#
+#                          ┌─────────────────┐
+#                          │     KAFKA       │
+#                          │   Port: 9092    │
+#                          │                 │
+#                          │ - Event Stream  │
+#                          │ - Log Storage   │
+#                          └────────┬────────┘
+#                                   │
+#                          ┌────────▼────────┐
+#                          │   ZOOKEEPER     │
+#                          │   Port: 2181    │
+#                          │                 │
+#                          │ - Koordinasyon  │
+#                          │ - Metadata      │
+#                          └─────────────────┘
+#
+# SERVIS BASLAMA SIRASI (depends_on)
+# ==================================
+# 1. RabbitMQ (altyapi)
+# 2. Eureka (service registry)
+# 3. Account, Transaction, Notification (business servisler)
+# 4. API Gateway (en son, diger servisleri bulmak icin)
+# 5. Frontend (API Gateway hazir olduktan sonra)
+
+version: '3.8'
+
+services:
+  # ═══════════════════════════════════════════════════════════════════════════
+  #                           ALTYAPI SERVISLERI
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # RABBITMQ - Message Broker
+  # ─────────────────────────────────────────────────────────────────────────────
+  #
+  # RabbitMQ, AMQP (Advanced Message Queuing Protocol) tabanli message broker.
+  # Servisler arasi asenkron iletisim icin kullanilir.
+  #
+  # TERMINOLOJI:
+  # - Producer: Mesaj gonderen (Transaction Service)
+  # - Consumer: Mesaj alan (Notification Service)
+  # - Queue: Mesajlarin beklettigi kuyruk
+  # - Exchange: Mesajlari kurallara gore queue'lara dagitan router
+  # - Binding: Exchange ile Queue arasindaki baglanti
+  #
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: ing-rabbitmq
+    ports:
+      # AMQP protokolu - Uygulamalar bu port uzerinden baglanir
+      - "5672:5672"
+      # Management UI - Tarayicidan yonetim arayuzu
+      # http://localhost:15672 (guest/guest)
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - ing-network
+    healthcheck:
+      test: rabbitmq-diagnostics check_port_connectivity
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # POSTGRESQL - Iliskisel Veritabani
+  # ─────────────────────────────────────────────────────────────────────────────
+  #
+  # ╔══════════════════════════════════════════════════════════════════════════╗
+  # ║                         POSTGRESQL NEDIR?                                 ║
+  # ╠══════════════════════════════════════════════════════════════════════════╣
+  # ║ PostgreSQL, acik kaynakli iliskisel veritabani yonetim sistemidir.       ║
+  # ║ Oracle'a benzer ozelliklere sahip, ucretsiz ve guclu bir alternatif.     ║
+  # ║                                                                          ║
+  # ║ NEDEN POSTGRESQL?                                                        ║
+  # ║ ─────────────────                                                        ║
+  # ║ - Oracle ile benzer SQL syntax                                           ║
+  # ║ - ACID uyumlulugu (Atomicity, Consistency, Isolation, Durability)       ║
+  # ║ - JSON destegi (NoSQL ozellikleri)                                      ║
+  # ║ - Guclu performans ve olceklenebilirlik                                 ║
+  # ║ - Ucretsiz ve acik kaynak                                               ║
+  # ║                                                                          ║
+  # ║ H2 vs POSTGRESQL                                                         ║
+  # ║ ─────────────────                                                        ║
+  # ║ H2:         In-memory, development icin, hizli, veriler kapaninca sil   ║
+  # ║ PostgreSQL: Kalici, production icin, gercek veritabani davranisi        ║
+  # ║                                                                          ║
+  # ║ ING'DE KULLANIM                                                          ║
+  # ║ ───────────────                                                          ║
+  # ║ ING genellikle Oracle kullanir, ancak PostgreSQL benzer bir deneyim     ║
+  # ║ saglar. Oracle lisansi cok pahali oldugu icin burada PostgreSQL         ║
+  # ║ kullaniyoruz.                                                           ║
+  # ╚══════════════════════════════════════════════════════════════════════════╝
+  #
+  postgresql:
+    image: postgres:15-alpine
+    container_name: ing-postgresql
+    ports:
+      # PostgreSQL varsayilan portu
+      - "5432:5432"
+    environment:
+      # Veritabani kullanici bilgileri
+      POSTGRES_USER: inguser
+      POSTGRES_PASSWORD: ingpass123
+      POSTGRES_DB: ingbank
+      # Turkce karakter destegi
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    volumes:
+      # Veri kaliciligi icin volume
+      - postgresql_data:/var/lib/postgresql/data
+      # Baslangic SQL scriptleri (opsiyonel)
+      # - ./init-scripts:/docker-entrypoint-initdb.d
+    networks:
+      - ing-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U inguser -d ingbank"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # ZOOKEEPER - Kafka Koordinasyon Servisi
+  # ─────────────────────────────────────────────────────────────────────────────
+  #
+  # ╔══════════════════════════════════════════════════════════════════════════╗
+  # ║                         ZOOKEEPER NEDIR?                                  ║
+  # ╠══════════════════════════════════════════════════════════════════════════╣
+  # ║ Apache Zookeeper, dagitik sistemler icin koordinasyon servisidir.        ║
+  # ║                                                                          ║
+  # ║ Kafka icin ne yapar?                                                     ║
+  # ║ - Broker'larin listesini tutar                                           ║
+  # ║ - Topic metadata'sini yonetir                                            ║
+  # ║ - Partition leader secimini yapar                                        ║
+  # ║ - Consumer group koordinasyonu                                           ║
+  # ║                                                                          ║
+  # ║ NOT: Kafka 3.x+ versiyonlarinda Zookeeper kaldirildi (KRaft mode)        ║
+  # ║ Ama ogrenme amacli klasik yapiyi kullaniyoruz.                          ║
+  # ╚══════════════════════════════════════════════════════════════════════════╝
+  #
+  # ZOOKEEPER TERMINOLOJI
+  # =====================
+  # - ZNode: Zookeeper'daki veri birimi (dosya sistemi gibi)
+  # - Ensemble: Birden fazla Zookeeper sunucusu (HA icin)
+  # - Leader: Yazma islemlerini yapan sunucu
+  # - Follower: Leader'i takip eden sunucular
+  #
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: ing-zookeeper
+    ports:
+      # Client baglanti portu
+      - "2181:2181"
+    environment:
+      # Zookeeper client port
+      ZOOKEEPER_CLIENT_PORT: 2181
+      # Heartbeat zamani (ms)
+      ZOOKEEPER_TICK_TIME: 2000
+      # 4-letter komutlarini etkinlestir (ruok, srvr, stat vb.)
+      KAFKA_OPTS: "-Dzookeeper.4lw.commands.whitelist=*"
+    volumes:
+      - zookeeper_data:/var/lib/zookeeper/data
+      - zookeeper_log:/var/lib/zookeeper/log
+    networks:
+      - ing-network
+    healthcheck:
+      # srvr komutu her zaman acik, daha guvenilir
+      test: echo srvr | nc localhost 2181 | grep Mode
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # KAFKA - Event Streaming Platform
+  # ─────────────────────────────────────────────────────────────────────────────
+  #
+  # ╔══════════════════════════════════════════════════════════════════════════╗
+  # ║                           KAFKA NEDIR?                                    ║
+  # ╠══════════════════════════════════════════════════════════════════════════╣
+  # ║ Apache Kafka, LinkedIn tarafindan gelistirilmis event streaming          ║
+  # ║ platformudur. Saniyede milyonlarca mesaji isleyebilir.                  ║
+  # ║                                                                          ║
+  # ║ TEMEL KAVRAMLAR:                                                         ║
+  # ║                                                                          ║
+  # ║ 1. TOPIC (Konu)                                                          ║
+  # ║    - Mesajlarin kategorize edildigi kanal                                ║
+  # ║    - Ornek: "transactions", "user-events", "logs"                        ║
+  # ║                                                                          ║
+  # ║ 2. PARTITION (Bolum)                                                     ║
+  # ║    - Topic'in paralel parcalari                                          ║
+  # ║    - Her partition siralı bir log dosyasi                                ║
+  # ║    - Paralel islem icin kullanilir                                       ║
+  # ║                                                                          ║
+  # ║    Topic: transactions                                                   ║
+  # ║    ├── Partition 0: [msg1][msg4][msg7]...                               ║
+  # ║    ├── Partition 1: [msg2][msg5][msg8]...                               ║
+  # ║    └── Partition 2: [msg3][msg6][msg9]...                               ║
+  # ║                                                                          ║
+  # ║ 3. OFFSET                                                                ║
+  # ║    - Her mesajin partition icindeki pozisyonu                           ║
+  # ║    - Consumer okudugu yeri bu offset ile takip eder                      ║
+  # ║                                                                          ║
+  # ║    Partition 0: [0][1][2][3][4][5]...                                   ║
+  # ║                          ^                                               ║
+  # ║                    Consumer offset=3                                     ║
+  # ║                                                                          ║
+  # ║ 4. CONSUMER GROUP                                                        ║
+  # ║    - Ayni grup icindeki consumer'lar partition'lari paylaşır           ║
+  # ║    - Load balancing saglar                                               ║
+  # ║                                                                          ║
+  # ║    Consumer Group: "notification-group"                                  ║
+  # ║    ├── Consumer A → Partition 0, 1                                      ║
+  # ║    └── Consumer B → Partition 2                                         ║
+  # ║                                                                          ║
+  # ║ 5. BROKER                                                                ║
+  # ║    - Kafka sunucusu                                                      ║
+  # ║    - Birden fazla broker = Kafka Cluster                                ║
+  # ║                                                                          ║
+  # ║ 6. REPLICATION                                                           ║
+  # ║    - Partition'larin baska broker'lara kopyalanmasi                    ║
+  # ║    - Hata toleransi icin (bir broker cokerse diger devam eder)         ║
+  # ║                                                                          ║
+  # ╚══════════════════════════════════════════════════════════════════════════╝
+  #
+  # KAFKA vs RABBITMQ KARSILASTIRMA
+  # ===============================
+  #
+  # ┌─────────────────┬───────────────────┬───────────────────┐
+  # │    Ozellik      │     RabbitMQ      │       Kafka       │
+  # ├─────────────────┼───────────────────┼───────────────────┤
+  # │ Model           │ Message Broker    │ Event Streaming   │
+  # │ Mesaj Saklama   │ Tuketilince sil   │ Kalici (retention)│
+  # │ Throughput      │ ~10K msg/sn       │ ~1M msg/sn        │
+  # │ Sirket          │ Pivotal (VMware)  │ Apache (LinkedIn) │
+  # │ Protokol        │ AMQP              │ Kafka Protocol    │
+  # │ Replay          │ Yok               │ Var (offset ile)  │
+  # │ Kullanim        │ Task queue        │ Event sourcing    │
+  # └─────────────────┴───────────────────┴───────────────────┘
+  #
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: ing-kafka
+    ports:
+      # Kafka broker port (disaridan erisim)
+      - "9092:9092"
+      # Internal port (container arasi)
+      - "29092:29092"
+    environment:
+      # Broker ID (cluster'da benzersiz olmali)
+      KAFKA_BROKER_ID: 1
+      # Zookeeper baglanti adresi
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      # Listener ayarlari
+      # PLAINTEXT: Sifresiz baglanti
+      # INTERNAL: Container arasi iletisim
+      # EXTERNAL: Disaridan (host) erisim
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_INTERNAL:PLAINTEXT,PLAINTEXT_EXTERNAL:PLAINTEXT
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_EXTERNAL://localhost:9092
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      # Varsayilan replication factor (tek broker icin 1)
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      # Transaction log ayarlari
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      # Otomatik topic olusturma (development icin)
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      # Log retention (mesajlar ne kadar saklanacak)
+      # 7 gun = 604800000 ms
+      KAFKA_LOG_RETENTION_MS: 604800000
+      # Segment boyutu (1GB)
+      KAFKA_LOG_SEGMENT_BYTES: 1073741824
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    networks:
+      - ing-network
+    depends_on:
+      zookeeper:
+        condition: service_healthy
+    healthcheck:
+      test: kafka-broker-api-versions --bootstrap-server localhost:9092
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # KAFKA UI - Kafka Yonetim Arayuzu (Opsiyonel)
+  # ─────────────────────────────────────────────────────────────────────────────
+  #
+  # Kafka'yi tarayicidan yonetmek icin web arayuzu.
+  # Topic'leri, mesajlari, consumer group'lari gormek icin kullanilir.
+  #
+  # Erisim: http://localhost:8083
+  #
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: ing-kafka-ui
+    ports:
+      - "8083:8080"
+    environment:
+      # Kafka cluster ayarlari
+      KAFKA_CLUSTERS_0_NAME: ing-kafka-local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+      KAFKA_CLUSTERS_0_ZOOKEEPER: zookeeper:2181
+    networks:
+      - ing-network
+    depends_on:
+      - kafka
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  #                         SPRING CLOUD SERVISLERI
+  # ═══════════════════════════════════════════════════════════════════════════
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # EUREKA SERVER - Service Discovery
+  # ─────────────────────────────────────────────────────────────────────────────
+  #
+  # Eureka, Netflix tarafindan gelistirilmis Service Discovery sistemi.
+  # Tum servisler kendilerini Eureka'ya kaydeder.
+  # Diger servisler Eureka'dan hedef servisin adresini ogrenr.
+  #
+  # Dashboard: http://localhost:8761
+  #
+  # BUILD CONTEXT NEDIR?
+  # ====================
+  # Docker image'i olusturmak icin kullanilacak dizin.
+  # Dockerfile bu dizinde olmali.
+  #
+  # DOCKERFILE YOKSA:
+  # Simdilik image build etmiyoruz (development ortami).
+  # Servisleri lokal olarak mvn spring-boot:run ile calistiriyoruz.
+  # Production'da her servis icin Dockerfile olusturulur.
+  #
+  # discovery-service:
+  #   build:
+  #     context: ./backend/discovery-service
+  #     dockerfile: Dockerfile
+  #   container_name: ing-discovery-service
+  #   ports:
+  #     - "8761:8761"
+  #   networks:
+  #     - ing-network
+  #   healthcheck:
+  #     test: ["CMD", "curl", "-f", "http://localhost:8761/actuator/health"]
+  #     interval: 30s
+  #     timeout: 10s
+  #     retries: 5
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # API GATEWAY
+  # ─────────────────────────────────────────────────────────────────────────────
+  #
+  # Tum API isteklerinin girdigi tek nokta.
+  # Routing, load balancing ve cross-cutting concerns icin kullanilir.
+  #
+  # api-gateway:
+  #   build:
+  #     context: ./backend/api-gateway
+  #     dockerfile: Dockerfile
+  #   container_name: ing-api-gateway
+  #   ports:
+  #     - "8090:8090"
+  #   environment:
+  #     EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-service:8761/eureka/
+  #   depends_on:
+  #     discovery-service:
+  #       condition: service_healthy
+  #   networks:
+  #     - ing-network
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # ACCOUNT SERVICE
+  # ─────────────────────────────────────────────────────────────────────────────
+  #
+  # Hesap yonetimi servisi.
+  # CRUD operasyonlari ve H2 in-memory veritabani.
+  #
+  # account-service:
+  #   build:
+  #     context: ./backend/account-service
+  #     dockerfile: Dockerfile
+  #   container_name: ing-account-service
+  #   ports:
+  #     - "8080:8080"
+  #   environment:
+  #     SPRING_RABBITMQ_HOST: rabbitmq
+  #     EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-service:8761/eureka/
+  #   depends_on:
+  #     - rabbitmq
+  #     - discovery-service
+  #   networks:
+  #     - ing-network
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # TRANSACTION SERVICE
+  # ─────────────────────────────────────────────────────────────────────────────
+  #
+  # Para transferi servisi.
+  # Feign Client ile Account Service'i cagirir.
+  # RabbitMQ'ya event publish eder.
+  #
+  # transaction-service:
+  #   build:
+  #     context: ./backend/transaction-service
+  #     dockerfile: Dockerfile
+  #   container_name: ing-transaction-service
+  #   ports:
+  #     - "8081:8081"
+  #   environment:
+  #     SPRING_RABBITMQ_HOST: rabbitmq
+  #     EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-service:8761/eureka/
+  #   depends_on:
+  #     - rabbitmq
+  #     - discovery-service
+  #     - account-service
+  #   networks:
+  #     - ing-network
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # NOTIFICATION SERVICE
+  # ─────────────────────────────────────────────────────────────────────────────
+  #
+  # Bildirim servisi.
+  # RabbitMQ'dan event dinler ve bildirim gonderir.
+  #
+  # notification-service:
+  #   build:
+  #     context: ./backend/notification-service
+  #     dockerfile: Dockerfile
+  #   container_name: ing-notification-service
+  #   ports:
+  #     - "8082:8082"
+  #   environment:
+  #     SPRING_RABBITMQ_HOST: rabbitmq
+  #     EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-service:8761/eureka/
+  #   depends_on:
+  #     rabbitmq:
+  #       condition: service_healthy
+  #     # discovery-service:
+  #     #   condition: service_healthy
+  #   networks:
+  #     - ing-network
+
+# ═══════════════════════════════════════════════════════════════════════════════
+#                              VOLUMES
+# ═══════════════════════════════════════════════════════════════════════════════
+#
+# VOLUME NEDIR?
+# =============
+# Container silinse bile verilerin kalici olmasini saglar.
+# Veritabani verileri, log dosyalari vb. icin kullanilir.
+#
+# Volume turleri:
+# 1. Named Volume (burada kullandigimiz)
+#    - Docker tarafindan yonetilir
+#    - docker volume ls ile listelenebilir
+#
+# 2. Bind Mount
+#    - Host dosya sisteminden direkt baglanti
+#    - volumes:
+#        - ./data:/var/lib/mysql
+#
+# 3. tmpfs Mount
+#    - Bellekte gecici depolama
+#    - Container kapaninca silinir
+#
+volumes:
+  rabbitmq_data:
+    driver: local
+  zookeeper_data:
+    driver: local
+  zookeeper_log:
+    driver: local
+  kafka_data:
+    driver: local
+  postgresql_data:
+    driver: local
+
+# ═══════════════════════════════════════════════════════════════════════════════
+#                              NETWORKS
+# ═══════════════════════════════════════════════════════════════════════════════
+#
+# NETWORK NEDIR?
+# ==============
+# Container'lar arasi iletisim icin sanal ag.
+#
+# Network turleri:
+# 1. bridge (varsayilan)
+#    - Ayni host'taki container'lar arasi iletisim
+#    - Container adlari DNS olarak cozumlenir
+#
+# 2. host
+#    - Container, host'un ag ayarlarini kullanir
+#    - Port mapping gerekmez
+#
+# 3. overlay
+#    - Farkli host'lardaki container'lar arasi (Docker Swarm)
+#
+# 4. none
+#    - Ag baglantisi yok
+#
+# DNS RESOLUTION
+# ==============
+# Ayni network'teki container'lar birbirini isimle bulabilir:
+# - rabbitmq:5672 (localhost yerine container adi)
+# - discovery-service:8761
+#
+networks:
+  ing-network:
+    driver: bridge
+
+# ╔══════════════════════════════════════════════════════════════════════════════╗
+# ║                        DEVELOPMENT ORTAMI KILAVUZU                            ║
+# ╠══════════════════════════════════════════════════════════════════════════════╣
+# ║                                                                               ║
+# ║  ADIM 1: Docker servislerini baslat (RabbitMQ)                                ║
+# ║  ─────────────────────────────────────────────────                            ║
+# ║  docker-compose up -d                                                         ║
+# ║                                                                               ║
+# ║  ADIM 2: Eureka Discovery Service baslat                                      ║
+# ║  ────────────────────────────────────────────                                 ║
+# ║  cd backend/discovery-service                                                 ║
+# ║  mvn spring-boot:run                                                          ║
+# ║  → http://localhost:8761 (Eureka Dashboard)                                   ║
+# ║                                                                               ║
+# ║  ADIM 3: Business servisleri baslat (ayri terminal'lerde)                     ║
+# ║  ─────────────────────────────────────────────────────────                    ║
+# ║  # Terminal 1 - Account Service                                               ║
+# ║  cd backend/account-service                                                   ║
+# ║  mvn spring-boot:run                                                          ║
+# ║                                                                               ║
+# ║  # Terminal 2 - Transaction Service                                           ║
+# ║  cd backend/transaction-service                                               ║
+# ║  mvn spring-boot:run                                                          ║
+# ║                                                                               ║
+# ║  # Terminal 3 - Notification Service                                          ║
+# ║  cd backend/notification-service                                              ║
+# ║  mvn spring-boot:run                                                          ║
+# ║                                                                               ║
+# ║  ADIM 4: API Gateway baslat                                                   ║
+# ║  ──────────────────────────                                                   ║
+# ║  cd backend/api-gateway                                                       ║
+# ║  mvn spring-boot:run                                                          ║
+# ║                                                                               ║
+# ║  ADIM 5: Frontend baslat                                                      ║
+# ║  ────────────────────────                                                     ║
+# ║  cd frontend                                                                  ║
+# ║  npm run dev                                                                  ║
+# ║  → http://localhost:5173                                                      ║
+# ║                                                                               ║
+# ║  ERISIM ADRESLERI                                                             ║
+# ║  ═════════════════                                                            ║
+# ║  Frontend:           http://localhost:5173                                    ║
+# ║  API Gateway:        http://localhost:8090                                    ║
+# ║  Eureka Dashboard:   http://localhost:8761                                    ║
+# ║  Account Service:    http://localhost:8080                                    ║
+# ║  Transaction Svc:    http://localhost:8081                                    ║
+# ║  Notification Svc:   http://localhost:8082                                    ║
+# ║  RabbitMQ UI:        http://localhost:15672 (guest/guest)                     ║
+# ║  Kafka UI:           http://localhost:8083                                    ║
+# ║  Swagger UI:         http://localhost:8080/swagger-ui/index.html              ║
+# ║  H2 Console:         http://localhost:8080/h2-console                         ║
+# ║                                                                               ║
+# ║  DURDURMA                                                                     ║
+# ║  ════════                                                                     ║
+# ║  docker-compose down                                                          ║
+# ║  (Her terminal'de Ctrl+C ile Spring Boot uygulamalarini durdurun)             ║
+# ║                                                                               ║
+# ╚══════════════════════════════════════════════════════════════════════════════╝
+
+# ╔══════════════════════════════════════════════════════════════════════════════╗
+# ║                        PRODUCTION ORTAMI ICIN                                 ║
+# ╠══════════════════════════════════════════════════════════════════════════════╣
+# ║                                                                               ║
+# ║  Production icin her servis icin Dockerfile olusturulmali.                    ║
+# ║  Ornek Dockerfile (backend/account-service/Dockerfile):                       ║
+# ║                                                                               ║
+# ║  # Multi-stage build                                                          ║
+# ║  FROM maven:3.9-eclipse-temurin-17 AS build                                   ║
+# ║  WORKDIR /app                                                                 ║
+# ║  COPY pom.xml .                                                               ║
+# ║  RUN mvn dependency:go-offline                                                ║
+# ║  COPY src ./src                                                               ║
+# ║  RUN mvn package -DskipTests                                                  ║
+# ║                                                                               ║
+# ║  FROM eclipse-temurin:17-jre                                                  ║
+# ║  WORKDIR /app                                                                 ║
+# ║  COPY --from=build /app/target/*.jar app.jar                                  ║
+# ║  EXPOSE 8080                                                                  ║
+# ║  ENTRYPOINT ["java", "-jar", "app.jar"]                                       ║
+# ║                                                                               ║
+# ║  Sonra yukaridaki yorum satirlarini acip:                                     ║
+# ║  docker-compose up --build -d                                                 ║
+# ║                                                                               ║
+# ╚══════════════════════════════════════════════════════════════════════════════╝

@@ -1,0 +1,145 @@
+# ╔══════════════════════════════════════════════════════════════════════════════╗
+# ║                    TRANSACTION SERVICE CONFIGURATION                          ║
+# ╚══════════════════════════════════════════════════════════════════════════════╝
+
+server:
+  port: 8081
+
+spring:
+  application:
+    name: transaction-service
+
+  # Veritabani (H2)
+  datasource:
+    url: jdbc:h2:mem:transactiondb
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
+
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    show-sql: true
+    properties:
+      hibernate:
+        format_sql: true
+
+  # RabbitMQ Ayarlari
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: guest
+    password: guest
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # KAFKA AYARLARI
+  # ─────────────────────────────────────────────────────────────────────────────
+  #
+  # ╔══════════════════════════════════════════════════════════════════════════╗
+  # ║                         KAFKA CONFIGURATION                               ║
+  # ╠══════════════════════════════════════════════════════════════════════════╣
+  # ║ Apache Kafka, yuksek hacimli event streaming icin kullanilir.            ║
+  # ║                                                                          ║
+  # ║ NEDEN HEM RABBITMQ HEM KAFKA?                                            ║
+  # ║ =============================                                            ║
+  # ║                                                                          ║
+  # ║ RabbitMQ (Message Broker):                                               ║
+  # ║ - Bildirim gonder, is bitti                                              ║
+  # ║ - Email/SMS tetikle                                                      ║
+  # ║ - Mesaj teslim edilince silinir                                          ║
+  # ║                                                                          ║
+  # ║ Kafka (Event Streaming):                                                 ║
+  # ║ - Tum islemleri kaydet                                                   ║
+  # ║ - 7 gun veya daha fazla sakla                                            ║
+  # ║ - Analiz, audit, fraud detection                                         ║
+  # ║ - Replay yapilabilir                                                     ║
+  # ║                                                                          ║
+  # ║ GERCEK HAYAT ORNEGI (Banka):                                             ║
+  # ║ - Musteri transfer yapti                                                 ║
+  # ║ - RabbitMQ -> SMS gonder ("Transferiniz basarili")                       ║
+  # ║ - Kafka -> Islemi kaydet (denetim icin 5 yil sakla)                     ║
+  # ╚══════════════════════════════════════════════════════════════════════════╝
+  #
+  kafka:
+    # Bootstrap server: Kafka broker adresi
+    # Cluster icin: broker1:9092,broker2:9092,broker3:9092
+    bootstrap-servers: localhost:9092
+
+    # Producer ayarlari
+    producer:
+      # Key serializer (mesaj anahtari)
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      # Value serializer (mesaj icerigi)
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      # Onay modu: all = tum replica'lardan onay al (en guvenli)
+      acks: all
+      # Retry sayisi
+      retries: 3
+      # Batch ayarlari (performans icin)
+      properties:
+        linger.ms: 5
+        batch.size: 16384
+
+    # Consumer ayarlari (analytics-service icin)
+    consumer:
+      # Consumer group ID
+      group-id: transaction-service-group
+      # Offset ayari: earliest = basindan oku, latest = sondan oku
+      auto-offset-reset: earliest
+      # Key deserializer
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      # Value deserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        # Guvenilir deserialize icin
+        spring.json.trusted.packages: "*"
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # FEIGN CLIENT AYARLARI
+  # ─────────────────────────────────────────────────────────────────────────────
+  cloud:
+    openfeign:
+      client:
+        config:
+          # Tum Feign client'lar icin varsayilan ayarlar
+          default:
+            # Baglanti timeout (ms) - Sunucuya baglanma suresi
+            connectTimeout: 5000
+            # Okuma timeout (ms) - Response bekleme suresi
+            readTimeout: 10000
+            # Log seviyesi
+            loggerLevel: FULL
+
+          # Belirli bir client icin ozel ayarlar
+          account-service:
+            connectTimeout: 3000
+            readTimeout: 5000
+
+# ─────────────────────────────────────────────────────────────────────────────────
+# EUREKA CLIENT AYARLARI
+# ─────────────────────────────────────────────────────────────────────────────────
+eureka:
+  client:
+    serviceUrl:
+      defaultZone: http://localhost:8761/eureka/
+    # Registry'yi ne siklikta fetch edecek
+    registryFetchIntervalSeconds: 5
+  instance:
+    preferIpAddress: true
+    # Instance ID (Eureka dashboard'da gorunur)
+    instanceId: ${spring.application.name}:${server.port}
+
+# ─────────────────────────────────────────────────────────────────────────────────
+# LOGGING
+# ─────────────────────────────────────────────────────────────────────────────────
+logging:
+  level:
+    # Feign isteklerini detayli logla
+    com.ing.transaction.client: DEBUG
+    # Feign framework loglari
+    feign: DEBUG

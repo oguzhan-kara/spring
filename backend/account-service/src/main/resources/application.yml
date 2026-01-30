@@ -1,0 +1,353 @@
+# ╔══════════════════════════════════════════════════════════════════════════════╗
+# ║                    APPLICATION.YML NEDIR?                                     ║
+# ╠══════════════════════════════════════════════════════════════════════════════╣
+# ║ Spring Boot uygulamasinin yapilandirma dosyasidir.                           ║
+# ║ application.properties veya application.yml kullanilabilir.                  ║
+# ║ YAML formati daha okunabilir ve hiyerarsik yapiya uygundur.                  ║
+# ╚══════════════════════════════════════════════════════════════════════════════╝
+#
+# PROPERTIES vs YAML
+# ==================
+#
+# application.properties:
+# server.port=8080
+# spring.datasource.url=jdbc:h2:mem:testdb
+# spring.datasource.username=sa
+#
+# application.yml (ayni ayarlar):
+# server:
+#   port: 8080
+# spring:
+#   datasource:
+#     url: jdbc:h2:mem:testdb
+#     username: sa
+#
+# YAML daha okunabilir ama indentation'a dikkat etmek gerekir!
+
+# ─────────────────────────────────────────────────────────────────────────────────
+# UYGULAMA AYARLARI
+# ─────────────────────────────────────────────────────────────────────────────────
+spring:
+  application:
+    # Uygulama adi (loglarda ve Eureka'da gorunur)
+    name: account-service
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # AKTIF PROFIL
+  # ─────────────────────────────────────────────────────────────────────────────
+  # h2       -> H2 in-memory veritabani (hizli development)
+  # postgres -> PostgreSQL veritabani (production benzeri)
+  #
+  # Degistirmek icin:
+  # 1. Asagidaki satiri degistir
+  # 2. Veya: java -jar app.jar --spring.profiles.active=postgres
+  # 3. Veya: SPRING_PROFILES_ACTIVE=postgres
+  profiles:
+    active: postgres  # postgres veya h2
+
+  # RabbitMQ auto-configuration'i gecici olarak devre disi birak
+  # (RabbitMQ kurulmadan test icin)
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.amqp.RabbitAutoConfiguration
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # VERITABANI AYARLARI
+  # ─────────────────────────────────────────────────────────────────────────────
+  #
+  # H2 DATABASE
+  # ===========
+  # H2, Java ile yazilmis in-memory veritabanidir.
+  # Gelistirme ve test icin idealdir.
+  #
+  # JDBC URL FORMATI
+  # ================
+  # jdbc:h2:mem:bankdb
+  #   - jdbc:h2   -> H2 driver
+  #   - mem       -> In-memory (bellekte calisir, uygulama kapaninca silinir)
+  #   - bankdb    -> Veritabani adi
+  #
+  # Alternatifler:
+  # - jdbc:h2:file:./data/bankdb  -> Dosya tabanli (kalici)
+  # - jdbc:h2:tcp://localhost/~/test -> Server mode
+  #
+  # ORACLE ICIN (Production):
+  # spring:
+  #   datasource:
+  #     url: jdbc:oracle:thin:@localhost:1521:ORCL
+  #     username: bank_user
+  #     password: ${DB_PASSWORD}  # Environment variable'dan al
+  #     driver-class-name: oracle.jdbc.OracleDriver
+  #
+  datasource:
+    url: jdbc:h2:mem:bankdb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # H2 CONSOLE
+  # ─────────────────────────────────────────────────────────────────────────────
+  #
+  # H2 Console, veritabanini tarayicidan yonetmek icin web arayuzu saglar.
+  # Erisim: http://localhost:8080/h2-console
+  #
+  # DIKKAT: Production'da ASLA acik birakmayin!
+  #
+  h2:
+    console:
+      enabled: true           # Console'u aktif et
+      path: /h2-console       # Erisim yolu
+      settings:
+        web-allow-others: false  # Sadece localhost'tan erisim
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # JPA / HIBERNATE AYARLARI
+  # ─────────────────────────────────────────────────────────────────────────────
+  #
+  # JPA (Java Persistence API): Veritabani islemleri icin standart
+  # Hibernate: JPA'nin en populer implementasyonu
+  #
+  jpa:
+    # Hibernate'in tablo olusturma stratejisi
+    # ========================================
+    #
+    # none        : Hicbir sey yapma
+    # validate    : Entity ile tabloyu karsilastir, uyusmazliklarda hata ver
+    # update      : Eksik kolonlari ekle (var olanlari silmez)
+    # create      : Her baslatmada tablolari olustur
+    # create-drop : Baslatmada olustur, kapanista sil (test icin)
+    #
+    # PRODUCTION'DA: validate veya none kullanin!
+    # Schema degisiklikleri icin Flyway veya Liquibase kullanin.
+    #
+    hibernate:
+      ddl-auto: create-drop
+
+    # SQL sorgularini loga yaz (gelistirme icin)
+    show-sql: true
+
+    # SQL'i guzel formatla
+    properties:
+      hibernate:
+        format_sql: true
+        # Dialect: Veritabanina ozel SQL uretir
+        # H2 icin: org.hibernate.dialect.H2Dialect
+        # Oracle icin: org.hibernate.dialect.Oracle12cDialect
+        dialect: org.hibernate.dialect.H2Dialect
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # RABBITMQ AYARLARI
+  # ─────────────────────────────────────────────────────────────────────────────
+  #
+  # RabbitMQ: Mesaj kuyrugu (Message Queue) sistemi
+  # Asenkron iletisim, event-driven architecture icin kullanilir
+  #
+  # Neden Message Queue?
+  # - Servisleri birbirinden bagimsizlastir (decoupling)
+  # - Asenkron islemler (email gonder, bildirim gonder)
+  # - Yuk dengeleme (load balancing)
+  # - Hata toleransi (bir servis cokerse mesajlar kaybolmaz)
+  #
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: guest
+    password: guest
+    # Virtual host (coklu uygulama izolasyonu icin)
+    virtual-host: /
+
+# ─────────────────────────────────────────────────────────────────────────────────
+# SERVER AYARLARI
+# ─────────────────────────────────────────────────────────────────────────────────
+server:
+  port: 8080
+  # Context path: Tum endpoint'lerin prefix'i
+  # /api/accounts -> /banking/api/accounts olur
+  # servlet:
+  #   context-path: /banking
+
+# ─────────────────────────────────────────────────────────────────────────────────
+# EUREKA CLIENT AYARLARI
+# ─────────────────────────────────────────────────────────────────────────────────
+#
+# EUREKA NEDIR?
+# =============
+# Netflix tarafindan gelistirilmis Service Discovery araci.
+# Microservice mimarisinde servislerin birbirini bulmasi icin kullanilir.
+#
+# NEDEN SERVICE DISCOVERY GEREKLI?
+# ================================
+# Monolitik uygulama:
+#   Frontend -> Backend (localhost:8080) - Adres sabit
+#
+# Microservice (Service Discovery olmadan):
+#   Frontend -> Account Service (192.168.1.10:8080)
+#            -> Transaction Service (192.168.1.11:8081)
+#            -> Notification Service (192.168.1.12:8082)
+#   Problem: IP adresleri degisebilir, yeni instance eklenmesi zor
+#
+# Microservice (Eureka ile):
+#   Frontend -> Eureka "account-service nerede?"
+#            <- Eureka "192.168.1.10:8080, 192.168.1.15:8080" (birden fazla instance)
+#            -> Account Service (load balanced)
+#
+# EUREKA TERMINOLOJI
+# ==================
+# - Eureka Server: Servis kayitlarini tutan merkezi sunucu
+# - Eureka Client: Kendini kaydeden ve diger servisleri bulan uygulama
+# - Instance: Bir servisin calisan kopyasi
+# - Heartbeat: Servisin "hala ayaktayim" sinyali (varsayilan 30sn)
+# - Registry: Tum kayitli servislerin listesi
+#
+eureka:
+  client:
+    # Eureka Server adresi
+    # High Availability icin birden fazla adres verilebilir:
+    # defaultZone: http://eureka1:8761/eureka/,http://eureka2:8761/eureka/
+    serviceUrl:
+      defaultZone: http://localhost:8761/eureka/
+
+    # Registry'yi ne siklikta fetch edecek (saniye)
+    # Dusuk deger: Daha hizli guncelleme, daha fazla network trafigi
+    # Yuksek deger: Daha az trafik, daha yavas guncelleme
+    registryFetchIntervalSeconds: 5
+
+    # Eureka'ya kaydol (true: bu servis kesfedilebilir olsun)
+    registerWithEureka: true
+
+    # Diger servisleri bul (true: bu servis diger servisleri arayabilsin)
+    fetchRegistry: true
+
+  instance:
+    # IP adresi kullan (hostname yerine)
+    # Docker/Kubernetes'te onemli!
+    preferIpAddress: true
+
+    # Eureka dashboard'da gorunecek instance ID
+    # Varsayilan: hostname:application-name:port
+    # Ozel format: account-service:8080
+    instanceId: ${spring.application.name}:${server.port}
+
+    # Lease (kira) ayarlari - Heartbeat zamanlari
+    # ============================================
+    #
+    # leaseRenewalIntervalInSeconds: Heartbeat gonderme sikligi
+    # - Varsayilan: 30 saniye
+    # - Development'ta dusuk tutulabilir (hizli guncelleme)
+    #
+    # leaseExpirationDurationInSeconds: Bu sure heartbeat gelmezse "down" say
+    # - Varsayilan: 90 saniye
+    # - leaseRenewalIntervalInSeconds'in en az 3 kati olmali
+    #
+    leaseRenewalIntervalInSeconds: 10
+    leaseExpirationDurationInSeconds: 30
+
+# ─────────────────────────────────────────────────────────────────────────────────
+# ACTUATOR ENDPOINTS
+# ─────────────────────────────────────────────────────────────────────────────────
+#
+# Spring Boot Actuator, production-ready ozellikler saglar.
+# Eureka, bu endpoint'leri kullanarak servis sagligini kontrol eder.
+#
+# ONEMLI ENDPOINT'LER:
+# ====================
+# /actuator/health  - Servis sagligi (UP/DOWN)
+# /actuator/info    - Servis bilgileri
+# /actuator/metrics - Performans metrikleri
+# /actuator/env     - Environment degiskenleri
+#
+# GUVENLIK NOTU:
+# Production'da sadece gerekli endpoint'leri acin!
+# /actuator/env gibi hassas endpoint'ler gizli bilgi icermektedir.
+#
+management:
+  endpoints:
+    web:
+      exposure:
+        # Hangi endpoint'ler acik olacak
+        # "*" = hepsi (development icin)
+        # "health,info" = sadece bunlar (production icin)
+        include: health,info,metrics
+  endpoint:
+    health:
+      # Health detaylarini goster
+      # always: Her zaman goster
+      # when_authorized: Sadece yetkili kullanicilara
+      # never: Sadece UP/DOWN goster
+      show-details: always
+
+# ─────────────────────────────────────────────────────────────────────────────────
+# LOGLAMA AYARLARI
+# ─────────────────────────────────────────────────────────────────────────────────
+#
+# LOG SEVIYELERI
+# ==============
+# TRACE < DEBUG < INFO < WARN < ERROR
+#
+# Bir seviye secildiginde, o seviye ve ustundekiler loglanir.
+# Ornek: INFO secilirse -> INFO, WARN, ERROR loglanir
+#
+logging:
+  level:
+    # Root level (tum paketler)
+    root: INFO
+    # Uygulama paketleri icin DEBUG
+    com.ing.accountservice: DEBUG
+    # Hibernate SQL logları
+    org.hibernate.SQL: DEBUG
+    # Hibernate parametreleri (? yerine gercek degerler)
+    org.hibernate.type.descriptor.sql.BasicBinder: TRACE
+    # Spring framework logları
+    org.springframework: INFO
+
+# ─────────────────────────────────────────────────────────────────────────────────
+# SWAGGER / OPENAPI AYARLARI
+# ─────────────────────────────────────────────────────────────────────────────────
+#
+# Swagger UI: http://localhost:8080/swagger-ui.html
+# OpenAPI JSON: http://localhost:8080/v3/api-docs
+#
+springdoc:
+  swagger-ui:
+    # Swagger UI yolu
+    path: /swagger-ui.html
+    # Tag'lara gore siralama
+    tags-sorter: alpha
+    # Operasyonlari alfabetik sirala
+    operations-sorter: alpha
+  api-docs:
+    path: /v3/api-docs
+
+# ─────────────────────────────────────────────────────────────────────────────────
+# PROFILLER (ENVIRONMENTS)
+# ─────────────────────────────────────────────────────────────────────────────────
+#
+# Spring Profiles, farkli ortamlar icin farkli ayarlar kullanmamizi saglar.
+#
+# Dosyalar:
+# - application.yml           -> Tum ortamlar icin ortak ayarlar
+# - application-dev.yml       -> Gelistirme ortami
+# - application-test.yml      -> Test ortami
+# - application-prod.yml      -> Production ortami
+#
+# Aktif profili secme:
+# 1. application.yml'de: spring.profiles.active: dev
+# 2. Komut satirinda: java -jar app.jar --spring.profiles.active=prod
+# 3. Environment variable: SPRING_PROFILES_ACTIVE=prod
+#
+# Ornek application-prod.yml:
+# spring:
+#   datasource:
+#     url: jdbc:oracle:thin:@prod-server:1521:BANKDB
+#   jpa:
+#     hibernate:
+#       ddl-auto: validate
+#   h2:
+#     console:
+#       enabled: false  # Production'da kapali!
+#
+# logging:
+#   level:
+#     root: WARN
+#     org.hibernate.SQL: WARN

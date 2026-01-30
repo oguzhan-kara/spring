@@ -1,0 +1,200 @@
+# ╔══════════════════════════════════════════════════════════════════════════════╗
+# ║                    NOTIFICATION SERVICE CONFIGURATION                         ║
+# ╠══════════════════════════════════════════════════════════════════════════════╣
+# ║ RabbitMQ mesajlarini dinleyen ve bildirim gonderen servis.                   ║
+# ╚══════════════════════════════════════════════════════════════════════════════╝
+
+server:
+  port: 8082
+
+spring:
+  application:
+    name: notification-service
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # RABBITMQ AYARLARI
+  # ─────────────────────────────────────────────────────────────────────────────
+  #
+  # RabbitMQ Connection Properties:
+  #
+  # host: RabbitMQ server adresi
+  #   - localhost: Yerel geliştirme
+  #   - rabbitmq: Docker Compose içinde (service adı)
+  #   - rabbit.mycompany.com: Production
+  #
+  # port: AMQP protokol portu
+  #   - 5672: Varsayılan AMQP port
+  #   - 5671: TLS/SSL ile şifreli bağlantı
+  #   - 15672: Management UI portu (farklı!)
+  #
+  # username/password: Kimlik doğrulama
+  #   - guest/guest: Varsayılan (sadece localhost için)
+  #   - Production'da güçlü şifre kullan!
+  #
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: guest
+    password: guest
+    #
+    # ╔════════════════════════════════════════════════════════════════════════════╗
+    # ║ LISTENER AYARLARI                                                          ║
+    # ╠════════════════════════════════════════════════════════════════════════════╣
+    # ║ Bu ayarlar @RabbitListener'ların davranışını kontrol eder.                ║
+    # ╚════════════════════════════════════════════════════════════════════════════╝
+    #
+    listener:
+      simple:
+        #
+        # ACKNOWLEDGE MODE
+        # ================
+        # Mesajın başarıyla işlendiğinin RabbitMQ'ya nasıl bildirileceği.
+        #
+        # auto (varsayılan):
+        #   - Metod başarıyla biterse: ACK gönderilir
+        #   - Exception fırlatılırsa: NACK gönderilir (mesaj tekrar denenir)
+        #   - En yaygın kullanılan mod
+        #
+        # manual:
+        #   - Kodda açıkça channel.basicAck() çağırmalısın
+        #   - Daha fazla kontrol, ama daha karmaşık
+        #   - Örnek: Mesajı işledikten SONRA veritabanına kaydettikten SONRA ACK
+        #
+        # none:
+        #   - ACK gönderilmez, mesaj hemen silinir
+        #   - Tehlikeli! Mesaj kaybolabilir
+        #   - Sadece fire-and-forget senaryolar için
+        #
+        acknowledge-mode: auto
+        #
+        # PREFETCH COUNT
+        # ==============
+        # Consumer'ın aynı anda kaç mesaj alacağı.
+        #
+        # prefetch=1: Her seferinde 1 mesaj
+        #   - Avantaj: Yük dengeli dağılır (round-robin)
+        #   - Dezavantaj: Her mesaj için network round-trip
+        #
+        # prefetch=10: Her seferinde 10 mesaj
+        #   - Avantaj: Daha hızlı işleme (batch)
+        #   - Dezavantaj: Yük dengesiz dağılabilir
+        #
+        # Önerim: CPU-yoğun işler için 1, I/O-yoğun işler için 10-20
+        #
+        prefetch: 1
+        #
+        # CONCURRENCY
+        # ===========
+        # Kaç tane consumer thread oluşturulacağı.
+        #
+        # concurrency: 3
+        #   - Başlangıçta 3 thread
+        #
+        # max-concurrency: 10
+        #   - Yük arttıkça 10'a kadar çıkabilir
+        #
+        # Dikkat: Thread sayısı ≤ CPU çekirdek sayısı olmalı (CPU-bound işler için)
+        #
+        concurrency: 1
+        max-concurrency: 5
+        #
+        # RETRY AYARLARI
+        # ==============
+        # Mesaj işleme başarısız olursa yeniden deneme.
+        #
+        retry:
+          enabled: true
+          #
+          # initial-interval: İlk yeniden deneme öncesi bekleme (ms)
+          # max-attempts: Maksimum deneme sayısı
+          # max-interval: Maksimum bekleme süresi (ms)
+          # multiplier: Her denemede bekleme süresini çarp
+          #
+          # Örnek (exponential backoff):
+          # 1. deneme: 1000ms sonra
+          # 2. deneme: 2000ms sonra (1000 * 2)
+          # 3. deneme: 4000ms sonra (2000 * 2)
+          # 4. deneme: 8000ms sonra (4000 * 2)
+          # 5. deneme: 10000ms sonra (max-interval)
+          #
+          initial-interval: 1000
+          max-attempts: 5
+          max-interval: 10000
+          multiplier: 2.0
+        #
+        # DEFAULT REQUEUE REJECTED
+        # ========================
+        # Exception fırlatıldığında mesaj tekrar queue'ya konulsun mu?
+        #
+        # true: Mesaj queue'nun BAŞINA konur (sonsuz döngü riski!)
+        # false: Mesaj Dead Letter Queue'ya gider (varsa) veya silinir
+        #
+        # Retry mekanizması ile birlikte false kullan
+        # Böylece retry limiti aşılınca DLQ'ya gider
+        #
+        default-requeue-rejected: false
+
+# ─────────────────────────────────────────────────────────────────────────────────
+# EUREKA CLIENT AYARLARI
+# ─────────────────────────────────────────────────────────────────────────────────
+eureka:
+  client:
+    serviceUrl:
+      defaultZone: http://localhost:8761/eureka/
+    # Registry değişikliklerini hızlı görmek için
+    registryFetchIntervalSeconds: 5
+  instance:
+    preferIpAddress: true
+    instanceId: ${spring.application.name}:${server.port}
+
+# ─────────────────────────────────────────────────────────────────────────────────
+# LOGLAMA
+# ─────────────────────────────────────────────────────────────────────────────────
+logging:
+  level:
+    # RabbitMQ ve AMQP logları
+    org.springframework.amqp: INFO
+    com.ing.notification: DEBUG
+  #
+  # Log formatı (isteğe bağlı)
+  # Varsayılan Spring Boot formatı yeterli, ama özelleştirilebilir:
+  #
+  # pattern:
+  #   console: "%d{yyyy-MM-dd HH:mm:ss} - %logger{36} - %msg%n"
+
+# ─────────────────────────────────────────────────────────────────────────────────
+# EMAIL AYARLARI (GELECEKTE KULLANILACAK)
+# ─────────────────────────────────────────────────────────────────────────────────
+#
+# Şimdilik sadece simülasyon yapıyoruz, gerçek email için:
+#
+# spring:
+#   mail:
+#     host: smtp.gmail.com
+#     port: 587
+#     username: ${EMAIL_USERNAME}  # Environment variable'dan al
+#     password: ${EMAIL_PASSWORD}  # Asla koda yazma!
+#     properties:
+#       mail:
+#         smtp:
+#           auth: true
+#           starttls:
+#             enable: true
+#         debug: false  # Production'da false
+#
+# Gmail kullanıyorsan:
+# 1. 2-Factor Authentication aç
+# 2. "App Password" oluştur
+# 3. Bu password'ü EMAIL_PASSWORD olarak kullan
+
+# ─────────────────────────────────────────────────────────────────────────────────
+# MANAGEMENT ENDPOINTS (Actuator)
+# ─────────────────────────────────────────────────────────────────────────────────
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: always

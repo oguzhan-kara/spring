@@ -1,0 +1,61 @@
+# ╔══════════════════════════════════════════════════════════════════════════════╗
+# ║                         H2 PROFILI AYARLARI                                   ║
+# ╠══════════════════════════════════════════════════════════════════════════════╣
+# ║ Hizli development ve unit test icin in-memory veritabani.                    ║
+# ╚══════════════════════════════════════════════════════════════════════════════╝
+#
+# H2 NEDIR?
+# =========
+# - Java ile yazilmis hafif, hizli veritabani
+# - In-memory mod: Veriler RAM'de tutulur, uygulama kapaninca silinir
+# - Embedded mod: Uygulama ile birlikte calisir, ayri server gerekmez
+# - Test icin ideal: Her test temiz bir veritabaniyla baslar
+#
+# KULLANIM SENARYOLARI
+# ====================
+# - Unit testler (her test izole)
+# - Hizli prototipleme
+# - Demo ve egitim
+# - CI/CD pipeline'da testler
+#
+
+spring:
+  datasource:
+    # ╔════════════════════════════════════════════════════════════════════════╗
+    # ║                      H2 JDBC URL FORMATI                                ║
+    # ╠════════════════════════════════════════════════════════════════════════╣
+    # ║ jdbc:h2:mem:dbname      -> In-memory (RAM'de)                          ║
+    # ║ jdbc:h2:file:./data/db  -> Dosya tabanli (kalici)                     ║
+    # ║ jdbc:h2:tcp://host/db   -> Server mode (remote erisim)                ║
+    # ║                                                                        ║
+    # ║ PARAMETRELER:                                                          ║
+    # ║ - DB_CLOSE_DELAY=-1     : JVM kapanana kadar DB'yi acik tut           ║
+    # ║ - DB_CLOSE_ON_EXIT=FALSE: JVM kapanirken DB'yi kapatma                ║
+    # ║ - MODE=PostgreSQL       : PostgreSQL uyumlu SQL syntax                ║
+    # ╚════════════════════════════════════════════════════════════════════════╝
+    url: jdbc:h2:mem:bankdb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE;MODE=PostgreSQL
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+
+  # H2 Console - Veritabanini tarayicidan yonet
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
+      settings:
+        web-allow-others: false  # Guvenlik: Sadece localhost
+
+  jpa:
+    hibernate:
+      ddl-auto: create-drop  # Her baslatmada temiz baslat
+    show-sql: true
+    properties:
+      hibernate:
+        format_sql: true
+        dialect: org.hibernate.dialect.H2Dialect
+
+# Logging - H2 spesifik
+logging:
+  level:
+    org.h2: INFO

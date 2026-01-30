@@ -1,0 +1,18 @@
+/**
+ * ING Banking App - Global Styles
+ * Vite varsayilan dark mode kaldiriliyor, App.css kullanilacak
+ */
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: 'Segoe UI', system-ui, Avenir, Helvetica, Arial, sans-serif;
+  line-height: 1.5;
+  min-width: 320px;
+  min-height: 100vh;
+  /* Dark mode kaldiriliyor - App.css'teki renkler kullanilacak */
+}

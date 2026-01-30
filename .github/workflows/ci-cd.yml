@@ -1,0 +1,462 @@
+# ╔══════════════════════════════════════════════════════════════════════════════╗
+# ║                    GITHUB ACTIONS CI/CD PIPELINE                              ║
+# ╠══════════════════════════════════════════════════════════════════════════════╣
+# ║ GitHub'in yerlesik CI/CD cozumu.                                              ║
+# ║ .github/workflows/ klasorundeki YAML dosyalari otomatik calistirilir.        ║
+# ╚══════════════════════════════════════════════════════════════════════════════╝
+#
+# GITHUB ACTIONS vs JENKINS
+# =========================
+#
+# GITHUB ACTIONS:
+# - GitHub'a entegre (ek kurulum yok)
+# - YAML tabanli yapilandirma
+# - Marketplace'te hazir action'lar
+# - Free tier mevcut (public repo'lar icin sinirsiZ)
+# - Hosted runner'lar (makinenizi yönetmezsiniz)
+#
+# JENKINS:
+# - Self-hosted (kendi sunucunuzda)
+# - Groovy tabanli Jenkinsfile
+# - Plugin ekosistemi
+# - Daha fazla kontrol
+# - On-premise ortamlar icin ideal
+#
+# TEMEL KAVRAMLAR
+# ===============
+#
+# Workflow: Otomatik calisan islem tanimı (.yml dosyasi)
+# Job: Workflow icindeki is birimi (build, test, deploy)
+# Step: Job icindeki tek bir adim
+# Action: Yeniden kullanilabilir islem (uses: actions/checkout@v4)
+# Runner: Workflow'un calistigi makine (Ubuntu, Windows, macOS)
+# Event: Workflow'u tetikleyen olay (push, pull_request)
+
+# Workflow adi (GitHub UI'da gorunur)
+name: CI/CD Pipeline
+
+# ╔══════════════════════════════════════════════════════════════════════════════╗
+# ║                              TRIGGER EVENTS                                   ║
+# ╠══════════════════════════════════════════════════════════════════════════════╣
+# ║ Workflow'un ne zaman calisacagini belirler.                                   ║
+# ╚══════════════════════════════════════════════════════════════════════════════╝
+#
+# TRIGGER TURLERI:
+# - push: Branch'e push yapildiginda
+# - pull_request: PR acildiginda/guncellendiginde
+# - schedule: Cron expression ile zamanlanmis
+# - workflow_dispatch: Manuel tetikleme (GitHub UI'dan)
+# - release: Release yayinlandiginda
+on:
+  # Push trigger
+  push:
+    branches:
+      - main       # main branch'e push
+      - develop    # develop branch'e push
+    paths-ignore:
+      - '**.md'    # Markdown dosyalari degisince calisma
+      - 'docs/**'  # docs klasoru degisince calisma
+
+  # Pull Request trigger
+  pull_request:
+    branches:
+      - main
+      - develop
+    types:
+      - opened     # PR acildiginda
+      - synchronize # PR guncellendiginde
+      - reopened   # PR yeniden acildiginda
+
+  # Manuel tetikleme
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Deployment environment'
+        required: true
+        default: 'staging'
+        type: choice
+        options:
+          - staging
+          - production
+
+# ╔══════════════════════════════════════════════════════════════════════════════╗
+# ║                         ENVIRONMENT VARIABLES                                 ║
+# ╠══════════════════════════════════════════════════════════════════════════════╣
+# ║ Tum job'larda kullanilabilecek degiskenler.                                  ║
+# ╚══════════════════════════════════════════════════════════════════════════════╝
+env:
+  JAVA_VERSION: '17'
+  MAVEN_OPTS: '-Xmx1024m'
+  DOCKER_REGISTRY: 'docker.io'
+  DOCKER_NAMESPACE: 'ingbank'
+
+# ╔══════════════════════════════════════════════════════════════════════════════╗
+# ║                                  JOBS                                         ║
+# ╠══════════════════════════════════════════════════════════════════════════════╣
+# ║ Workflow icindeki is birimleri. Varsayilan olarak paralel calisir.           ║
+# ║ needs: ile bagimlilik belirtilebilir.                                         ║
+# ╚══════════════════════════════════════════════════════════════════════════════╝
+jobs:
+  # ============================================================================
+  # JOB 1: BUILD
+  # ============================================================================
+  build:
+    name: Build & Test
+    runs-on: ubuntu-latest  # GitHub hosted Ubuntu runner
+
+    # Job baslangicinda gosterilecek mesaj
+    # if: github.event_name == 'push' || github.event.pull_request.draft == false
+
+    steps:
+      # -------------------------------------------------------------------------
+      # STEP 1: Checkout
+      # -------------------------------------------------------------------------
+      # Kodu repository'den ceker
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        # uses: GitHub Marketplace'ten action kullan
+        # actions/checkout: GitHub'in resmi checkout action'i
+        # @v4: Action versiyonu
+
+      # -------------------------------------------------------------------------
+      # STEP 2: Setup Java
+      # -------------------------------------------------------------------------
+      # JDK 17 kurulumu
+      - name: Setup JDK ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v4
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: 'temurin'  # Eclipse Temurin (eski AdoptOpenJDK)
+          cache: 'maven'           # Maven bagimliliklarini cache'le
+        # CACHING:
+        # - İlk calistirmada bagimliliklar indirilir
+        # - Sonraki calistirmalarda cache'ten gelir
+        # - Build suresi ONEMLI OLCUDE azalir!
+
+      # -------------------------------------------------------------------------
+      # STEP 3: Maven Cache (Ek)
+      # -------------------------------------------------------------------------
+      # Maven local repository cache
+      - name: Cache Maven packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-maven-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            ${{ runner.os }}-maven-
+        # CACHE KEY:
+        # - pom.xml degisirse yeni cache olusturulur
+        # - Degismezse mevcut cache kullanilir
+
+      # -------------------------------------------------------------------------
+      # STEP 4: Build Account Service
+      # -------------------------------------------------------------------------
+      - name: Build Account Service
+        run: |
+          echo "Building Account Service..."
+          cd backend/account-service
+          mvn clean compile -DskipTests -B
+        # -B: Batch mode (non-interactive)
+        # Maven progresini temiz tutar
+
+      # -------------------------------------------------------------------------
+      # STEP 5: Test Account Service
+      # -------------------------------------------------------------------------
+      - name: Test Account Service
+        run: |
+          echo "Testing Account Service..."
+          cd backend/account-service
+          mvn test -B
+        continue-on-error: false
+        # continue-on-error: false (default)
+        # Test basarisiz olursa job durur
+
+      # -------------------------------------------------------------------------
+      # STEP 6: Build Transaction Service
+      # -------------------------------------------------------------------------
+      - name: Build Transaction Service
+        run: |
+          echo "Building Transaction Service..."
+          cd backend/transaction-service
+          mvn clean compile -DskipTests -B
+
+      # -------------------------------------------------------------------------
+      # STEP 7: Test Transaction Service
+      # -------------------------------------------------------------------------
+      - name: Test Transaction Service
+        run: |
+          echo "Testing Transaction Service..."
+          cd backend/transaction-service
+          mvn test -B
+
+      # -------------------------------------------------------------------------
+      # STEP 8: Build Other Services
+      # -------------------------------------------------------------------------
+      - name: Build Other Services
+        run: |
+          echo "Building Notification Service..."
+          cd backend/notification-service && mvn clean compile -DskipTests -B && cd ..
+
+          echo "Building Analytics Service..."
+          cd analytics-service && mvn clean compile -DskipTests -B && cd ..
+
+          echo "Building Discovery Service..."
+          cd discovery-service && mvn clean compile -DskipTests -B && cd ..
+
+          echo "Building API Gateway..."
+          cd api-gateway && mvn clean compile -DskipTests -B
+
+      # -------------------------------------------------------------------------
+      # STEP 9: Package All Services
+      # -------------------------------------------------------------------------
+      - name: Package All Services
+        run: |
+          cd backend
+          for service in account-service transaction-service notification-service analytics-service discovery-service api-gateway; do
+            echo "Packaging $service..."
+            cd $service && mvn package -DskipTests -B && cd ..
+          done
+
+      # -------------------------------------------------------------------------
+      # STEP 10: Upload Artifacts
+      # -------------------------------------------------------------------------
+      # JAR dosyalarini sonraki job'lar icin sakla
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: jar-files
+          path: backend/**/target/*.jar
+          retention-days: 5  # 5 gun sakla
+        # ARTIFACT:
+        # - Job'lar arasi dosya paylasimi
+        # - Download edilebilir (GitHub UI)
+        # - Retention period sonrasi silinir
+
+      # -------------------------------------------------------------------------
+      # STEP 11: Upload Test Results
+      # -------------------------------------------------------------------------
+      - name: Upload Test Results
+        uses: actions/upload-artifact@v4
+        if: always()  # Test basarisiz olsa bile yukle
+        with:
+          name: test-results
+          path: backend/**/target/surefire-reports/
+
+  # ============================================================================
+  # JOB 2: CODE QUALITY (SONARQUBE)
+  # ============================================================================
+  code-quality:
+    name: Code Quality Analysis
+    runs-on: ubuntu-latest
+    needs: build  # build job'unun tamamlanmasini bekle
+
+    # Sadece main ve develop branch'lerinde calistir
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # SonarQube icin tam gecmis gerekli
+
+      - name: Setup JDK
+        uses: actions/setup-java@v4
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: 'temurin'
+          cache: 'maven'
+
+      # SonarQube analizi (opsiyonel - SonarCloud kullanilabilir)
+      # - name: SonarCloud Scan
+      #   uses: SonarSource/sonarcloud-github-action@master
+      #   env:
+      #     GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      #     SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+      - name: Code Quality Check (Placeholder)
+        run: |
+          echo "SonarQube/SonarCloud analizi icin token gerekli"
+          echo "SONAR_TOKEN secret'i GitHub repository settings'ten eklenebilir"
+
+  # ============================================================================
+  # JOB 3: DOCKER BUILD & PUSH
+  # ============================================================================
+  docker:
+    name: Build Docker Images
+    runs-on: ubuntu-latest
+    needs: build
+
+    # Sadece main branch'e push'ta calistir
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      # Download build artifacts
+      - name: Download Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: jar-files
+          path: backend/
+
+      # Docker Hub login
+      # - name: Login to Docker Hub
+      #   uses: docker/login-action@v3
+      #   with:
+      #     username: ${{ secrets.DOCKER_USERNAME }}
+      #     password: ${{ secrets.DOCKER_PASSWORD }}
+      #   # SECRETS:
+      #   # GitHub repository Settings > Secrets and variables > Actions
+      #   # DOCKER_USERNAME ve DOCKER_PASSWORD ekleyin
+
+      # Docker Buildx setup (multi-platform build icin)
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # Docker meta (tag'leri olustur)
+      - name: Docker Meta
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.DOCKER_REGISTRY }}/${{ env.DOCKER_NAMESPACE }}/account-service
+          tags: |
+            type=sha,prefix=
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+
+      # Docker build & push (ornek - account-service)
+      - name: Build Docker Images (Dry Run)
+        run: |
+          echo "Docker build simulasyonu..."
+          echo "Gercek build icin DOCKER_USERNAME ve DOCKER_PASSWORD secrets gerekli"
+          echo ""
+          echo "Ornek komutlar:"
+          echo "docker build -t ingbank/account-service:latest backend/account-service/"
+          echo "docker build -t ingbank/transaction-service:latest backend/transaction-service/"
+          echo "docker push ingbank/account-service:latest"
+
+      # - name: Build and Push
+      #   uses: docker/build-push-action@v5
+      #   with:
+      #     context: backend/account-service
+      #     push: true
+      #     tags: ${{ steps.meta.outputs.tags }}
+      #     cache-from: type=gha
+      #     cache-to: type=gha,mode=max
+
+  # ============================================================================
+  # JOB 4: DEPLOY TO STAGING
+  # ============================================================================
+  deploy-staging:
+    name: Deploy to Staging
+    runs-on: ubuntu-latest
+    needs: [build, docker]
+
+    # Sadece develop branch'te calistir
+    if: github.ref == 'refs/heads/develop'
+
+    environment:
+      name: staging
+      url: https://staging.ingbank-demo.com
+    # ENVIRONMENT:
+    # GitHub'da environment protection rules tanimlanabilir
+    # - Required reviewers
+    # - Wait timer
+    # - Branch restrictions
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Deploy to Staging
+        run: |
+          echo "===== STAGING ORTAMINA DEPLOY ====="
+          echo "Gercek deployment icin:"
+          echo "- kubectl apply -f k8s/staging/"
+          echo "- helm upgrade --install"
+          echo "- docker-compose -f docker-compose.staging.yml up -d"
+          echo ""
+          echo "AWS/Azure/GCP deployment icin ilgili action'lar kullanilabilir"
+
+      # Kubernetes deployment ornegi
+      # - name: Deploy to Kubernetes
+      #   uses: azure/k8s-deploy@v4
+      #   with:
+      #     manifests: k8s/staging/
+      #     images: |
+      #       ingbank/account-service:${{ github.sha }}
+
+  # ============================================================================
+  # JOB 5: DEPLOY TO PRODUCTION
+  # ============================================================================
+  deploy-production:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    needs: [build, docker]
+
+    # Sadece main branch'e push'ta ve manuel onay ile
+    if: github.ref == 'refs/heads/main'
+
+    environment:
+      name: production
+      url: https://ingbank-demo.com
+    # PRODUCTION ENVIRONMENT:
+    # Settings > Environments > production
+    # - Required reviewers: admin
+    # - Wait timer: 30 dakika
+    # Bu sekilde manuel onay olmadan deploy yapılamaz!
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Deploy to Production
+        run: |
+          echo "===== PRODUCTION ORTAMINA DEPLOY ====="
+          echo "Bu job sadece main branch'e push'ta ve manuel onay sonrasi calisir"
+          echo ""
+          echo "Gercek deployment icin environment secrets kullanilmali:"
+          echo "- KUBE_CONFIG"
+          echo "- AWS_ACCESS_KEY_ID"
+          echo "- AZURE_CREDENTIALS"
+
+  # ============================================================================
+  # JOB 6: NOTIFICATION
+  # ============================================================================
+  notify:
+    name: Send Notifications
+    runs-on: ubuntu-latest
+    needs: [build]
+    if: always()  # Her zaman calistir (success/failure)
+
+    steps:
+      - name: Notify on Success
+        if: needs.build.result == 'success'
+        run: |
+          echo "===== BUILD BASARILI ====="
+          echo "Slack/Teams/Email bildirimi gonderilebilir"
+          # curl -X POST -H 'Content-type: application/json' \
+          #   --data '{"text":"Build SUCCESS: ${{ github.repository }}"}' \
+          #   ${{ secrets.SLACK_WEBHOOK }}
+
+      - name: Notify on Failure
+        if: needs.build.result == 'failure'
+        run: |
+          echo "===== BUILD BASARISIZ ====="
+          echo "Slack/Teams/Email bildirimi gonderilebilir"
+
+# ╔══════════════════════════════════════════════════════════════════════════════╗
+# ║                    GITHUB ACTIONS BEST PRACTICES                              ║
+# ╠══════════════════════════════════════════════════════════════════════════════╣
+# ║ 1. Cache kullan (Maven, npm, pip) - build suresi azalir                       ║
+# ║ 2. Parallel job'lar kullan - toplam sure azalir                               ║
+# ║ 3. needs: ile job bagimliliklari belirt                                       ║
+# ║ 4. environment: ile deploy ortamlarini tanimla                                ║
+# ║ 5. secrets: ile hassas bilgileri sakla (ASLA kod'a yazma!)                    ║
+# ║ 6. if: ile conditional execution yap                                          ║
+# ║ 7. paths-ignore: ile gereksiz trigger'lari engelle                            ║
+# ║ 8. artifact'leri sakla (debug ve rollback icin)                               ║
+# ║ 9. timeout-minutes: ile sonsuz calismayi engelle                              ║
+# ║ 10. concurrency: ile ayni anda birden fazla deploy'u engelle                  ║
+# ╚══════════════════════════════════════════════════════════════════════════════╝

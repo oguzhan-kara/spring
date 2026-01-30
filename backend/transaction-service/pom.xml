@@ -1,0 +1,240 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0
+         https://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <!--
+    ╔══════════════════════════════════════════════════════════════════════════════╗
+    ║                       TRANSACTION SERVICE                                     ║
+    ╠══════════════════════════════════════════════════════════════════════════════╣
+    ║ Hesaplar arasi para transferi servisi.                                       ║
+    ║ Account Service ile Feign Client uzerinden iletisim kurar.                   ║
+    ╚══════════════════════════════════════════════════════════════════════════════╝
+
+    SERVISLER ARASI ILETISIM
+    ========================
+
+    Microservice'ler birbirleriyle iki sekilde iletisim kurabilir:
+
+    1. SENKRON ILETISIM (REST/Feign)
+       - Bir servis digeri cagirip CEVABI BEKLER
+       - Transaction Service -> Account Service: "Hesap bakiyesini ver"
+       - Basit ve anlasilir
+       - Dezavantaj: Timeout, bagimliilik
+
+    2. ASENKRON ILETISIM (Message Queue)
+       - Mesaj gonder ve DEVAM ET
+       - Transaction Service -> RabbitMQ -> Notification Service
+       - Loosely coupled
+       - Dezavantaj: Karmasik, eventual consistency
+
+    BU SERVIS:
+    - Account Service'i Feign ile cagiriyor (senkron)
+    - RabbitMQ'ya event gonderiyor (asenkron)
+
+    FEIGN CLIENT NEDIR?
+    ===================
+
+    Netflix tarafindan gelistirilen DECLARATIVE REST Client.
+    Interface tanimlayarak REST API cagirir.
+
+    Geleneksel yontem (RestTemplate):
+    ```java
+    RestTemplate restTemplate = new RestTemplate();
+    AccountDTO account = restTemplate.getForObject(
+        "http://account-service/api/accounts/1",
+        AccountDTO.class
+    );
+    ```
+
+    Feign ile (cok daha temiz):
+    ```java
+    @FeignClient(name = "account-service")
+    public interface AccountClient {
+        @GetMapping("/api/accounts/{id}")
+        AccountDTO getAccount(@PathVariable Long id);
+    }
+
+    // Kullanim
+    AccountDTO account = accountClient.getAccount(1L);
+    ```
+
+    Feign Avantajlari:
+    - Deklaratif (interface tabanli)
+    - Load balancing entegre (Eureka ile)
+    - Fallback destegi (Circuit Breaker)
+    - Retry mekanizmasi
+    -->
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.2.0</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.ing</groupId>
+    <artifactId>transaction-service</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+    <name>Transaction Service</name>
+    <description>Para transferi servisi - Feign Client ornegi</description>
+
+    <properties>
+        <java.version>17</java.version>
+        <spring-cloud.version>2023.0.0</spring-cloud.version>
+        <lombok.version>1.18.34</lombok.version>
+    </properties>
+
+    <dependencies>
+        <!-- Spring Boot Web -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+
+        <!-- Spring Data JPA -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-jpa</artifactId>
+        </dependency>
+
+        <!-- Validation -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+
+        <!-- H2 Database -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!--
+        OPENFEIGN
+        =========
+        Declarative REST Client.
+        Interface tanimlayarak diger servisleri cagir.
+        -->
+        <dependency>
+            <groupId>org.springframework.cloud</groupId>
+            <artifactId>spring-cloud-starter-openfeign</artifactId>
+        </dependency>
+
+        <!--
+        EUREKA CLIENT
+        =============
+        Service Discovery.
+        Feign'in servis adreslerini bulmasi icin gerekli.
+        -->
+        <dependency>
+            <groupId>org.springframework.cloud</groupId>
+            <artifactId>spring-cloud-starter-netflix-eureka-client</artifactId>
+        </dependency>
+
+        <!--
+        RABBITMQ (AMQP)
+        ===============
+        Asenkron mesajlasma.
+        Transfer sonrasi bildirim gondermek icin.
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-amqp</artifactId>
+        </dependency>
+
+        <!--
+        ╔══════════════════════════════════════════════════════════════════════════╗
+        ║                         APACHE KAFKA                                      ║
+        ╠══════════════════════════════════════════════════════════════════════════╣
+        ║ Event streaming platform.                                                ║
+        ║ Yuksek hacimli, kalici event log'lari icin.                              ║
+        ║                                                                          ║
+        ║ Spring Kafka ozellikleri:                                                ║
+        ║ - KafkaTemplate: Mesaj gondermek icin                                    ║
+        ║ - @KafkaListener: Mesaj dinlemek icin                                    ║
+        ║ - Auto-configuration: application.yml ile kolay kurulum                  ║
+        ║                                                                          ║
+        ║ BU PROJEDE:                                                              ║
+        ║ - RabbitMQ: Bildirimler icin (teslim et ve unut)                        ║
+        ║ - Kafka: Transaction log'u icin (kalici kayit)                          ║
+        ╚══════════════════════════════════════════════════════════════════════════╝
+        -->
+        <dependency>
+            <groupId>org.springframework.kafka</groupId>
+            <artifactId>spring-kafka</artifactId>
+        </dependency>
+
+        <!-- Lombok -->
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <version>${lombok.version}</version>
+            <optional>true</optional>
+        </dependency>
+
+        <!-- Swagger/OpenAPI -->
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+            <version>2.3.0</version>
+        </dependency>
+
+        <!-- Test -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework.cloud</groupId>
+                <artifactId>spring-cloud-dependencies</artifactId>
+                <version>${spring-cloud.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.11.0</version>
+                <configuration>
+                    <source>${java.version}</source>
+                    <target>${java.version}</target>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                            <version>${lombok.version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <excludes>
+                        <exclude>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                        </exclude>
+                    </excludes>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+
+</project>

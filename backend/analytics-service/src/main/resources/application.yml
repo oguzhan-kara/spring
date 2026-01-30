@@ -1,0 +1,179 @@
+# ╔══════════════════════════════════════════════════════════════════════════════╗
+# ║                      ANALYTICS SERVICE CONFIGURATION                          ║
+# ╠══════════════════════════════════════════════════════════════════════════════╣
+# ║ Kafka'dan event'leri tuketip analiz eden servis.                              ║
+# ╚══════════════════════════════════════════════════════════════════════════════╝
+
+server:
+  port: 8084
+
+spring:
+  application:
+    name: analytics-service
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # KAFKA CONSUMER AYARLARI
+  # ─────────────────────────────────────────────────────────────────────────────
+  #
+  # ╔══════════════════════════════════════════════════════════════════════════╗
+  # ║                    KAFKA CONSUMER CONFIGURATION                           ║
+  # ╠══════════════════════════════════════════════════════════════════════════╣
+  # ║ Consumer, Kafka'dan mesaj okuyan uygulamadir.                            ║
+  # ║                                                                          ║
+  # ║ CONSUMER LIFECYCLE:                                                      ║
+  # ║                                                                          ║
+  # ║ 1. Bootstrap servers'a baglan                                            ║
+  # ║ 2. Consumer Group'a katil                                                ║
+  # ║ 3. Partition assignment (rebalancing)                                    ║
+  # ║ 4. Poll loop baslat                                                      ║
+  # ║ 5. Mesajlari isle                                                        ║
+  # ║ 6. Offset commit et                                                      ║
+  # ║ 7. Graceful shutdown                                                     ║
+  # ║                                                                          ║
+  # ║ CONSUMER GROUP NEDEN ONEMLI?                                             ║
+  # ║ ─────────────────────────────                                            ║
+  # ║ - Ayni group'taki consumer'lar FARKLI partition'lardan okur             ║
+  # ║ - Load balancing saglar                                                  ║
+  # ║ - Bir consumer cokersa, digeri partition'i devralir                     ║
+  # ║ - Farkli group'lar AYNI mesaji okur (broadcast)                         ║
+  # ║                                                                          ║
+  # ║ Ornek:                                                                   ║
+  # ║ Topic: transactions (3 partition)                                        ║
+  # ║                                                                          ║
+  # ║ Group A (notification):                                                  ║
+  # ║   Consumer A1 -> P0, P1                                                  ║
+  # ║   Consumer A2 -> P2                                                      ║
+  # ║                                                                          ║
+  # ║ Group B (analytics):                                                     ║
+  # ║   Consumer B1 -> P0, P1, P2 (tek consumer)                              ║
+  # ║                                                                          ║
+  # ║ Her iki group da TUM mesajlari okur (farkli amaclar icin)               ║
+  # ╚══════════════════════════════════════════════════════════════════════════╝
+  #
+  kafka:
+    # Bootstrap servers (Kafka broker adresleri)
+    bootstrap-servers: localhost:9092
+
+    consumer:
+      # ╔════════════════════════════════════════════════════════════════════════╗
+      # ║                        CONSUMER GROUP ID                                ║
+      # ╠════════════════════════════════════════════════════════════════════════╣
+      # ║ Ayni group-id'ye sahip consumer'lar partition'lari paylaşır.          ║
+      # ║                                                                        ║
+      # ║ BEST PRACTICES:                                                        ║
+      # ║ - Servis adi + amac belirt: analytics-service-group                   ║
+      # ║ - Farkli amaclar icin farkli gruplar:                                  ║
+      # ║   - notification-service-group (bildirim icin)                        ║
+      # ║   - analytics-service-group (analiz icin)                             ║
+      # ║   - fraud-detection-group (fraud kontrolu icin)                       ║
+      # ╚════════════════════════════════════════════════════════════════════════╝
+      group-id: analytics-service-group
+
+      # ╔════════════════════════════════════════════════════════════════════════╗
+      # ║                      AUTO OFFSET RESET                                  ║
+      # ╠════════════════════════════════════════════════════════════════════════╣
+      # ║ Consumer ilk kez basladiginda veya offset gecersiz oldugunda           ║
+      # ║ nereden okumaya baslayacagini belirler.                               ║
+      # ║                                                                        ║
+      # ║ SECENEKLER:                                                            ║
+      # ║                                                                        ║
+      # ║ earliest: En basindan baslat (tum gecmis)                             ║
+      # ║   - Yeni consumer group icin iyi                                       ║
+      # ║   - Replay yapmak istediginde                                         ║
+      # ║   - Veri kaybini onlemek icin                                         ║
+      # ║                                                                        ║
+      # ║ latest: En sondan baslat (sadece yeni mesajlar)                       ║
+      # ║   - Gecmis veriler onemli degilse                                     ║
+      # ║   - Real-time islem istiyorsan                                        ║
+      # ║                                                                        ║
+      # ║ none: Offset yoksa hata ver                                            ║
+      # ║   - Strict kontrol istiyorsan                                         ║
+      # ╚════════════════════════════════════════════════════════════════════════╝
+      auto-offset-reset: earliest
+
+      # ╔════════════════════════════════════════════════════════════════════════╗
+      # ║                      ENABLE AUTO COMMIT                                 ║
+      # ╠════════════════════════════════════════════════════════════════════════╣
+      # ║ Offset'in otomatik mi yoksa manuel mi commit edilecegi.               ║
+      # ║                                                                        ║
+      # ║ AUTO COMMIT (enable-auto-commit: true):                               ║
+      # ║ ─────────────────────────────────────────                              ║
+      # ║ + Basit kullanim                                                       ║
+      # ║ - Mesaj islenmeden commit olabilir (veri kaybi riski)                 ║
+      # ║ - Mesaj islendikten sonra commit olmayabilir (duplicate)              ║
+      # ║                                                                        ║
+      # ║ MANUAL COMMIT (enable-auto-commit: false):                            ║
+      # ║ ─────────────────────────────────────────────                          ║
+      # ║ + Tam kontrol                                                          ║
+      # ║ + Mesaj islendikten SONRA commit                                      ║
+      # ║ - Daha karmasik kod                                                    ║
+      # ║                                                                        ║
+      # ║ Production'da MANUAL commit onerilir!                                 ║
+      # ╚════════════════════════════════════════════════════════════════════════╝
+      enable-auto-commit: true
+      auto-commit-interval: 1000  # 1 saniyede bir commit (auto-commit icin)
+
+      # Deserializer'lar
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+
+      # ╔════════════════════════════════════════════════════════════════════════╗
+      # ║                      FETCH AYARLARI                                     ║
+      # ╠════════════════════════════════════════════════════════════════════════╣
+      # ║ Consumer'in Kafka'dan ne kadar veri alacagini belirler.               ║
+      # ║                                                                        ║
+      # ║ fetch-min-size: Minimum byte (bekleme)                                ║
+      # ║ fetch-max-wait: Maximum bekleme suresi (ms)                           ║
+      # ║ max-poll-records: Tek poll'da maksimum mesaj sayisi                   ║
+      # ║                                                                        ║
+      # ║ DENGELI AYAR:                                                          ║
+      # ║ - Dusuk latency istiyorsan: min-size kucuk, max-wait kucuk           ║
+      # ║ - Yuksek throughput istiyorsan: min-size buyuk, max-poll-records yuk. ║
+      # ╚════════════════════════════════════════════════════════════════════════╝
+      properties:
+        # Guvenli deserialize icin (tum package'lara izin ver)
+        spring.json.trusted.packages: "*"
+        # JSON'i Map olarak deserialize et
+        spring.json.value.default.type: java.util.Map
+        # Fetch ayarlari
+        fetch.min.bytes: 1
+        fetch.max.wait.ms: 500
+        max.poll.records: 500
+        # Session timeout (consumer oldu mu kontrolu)
+        session.timeout.ms: 30000
+        # Heartbeat (consumer hayatta mi kontrolu)
+        heartbeat.interval.ms: 10000
+
+    # ╔════════════════════════════════════════════════════════════════════════════╗
+    # ║                      LISTENER AYARLARI                                      ║
+    # ╚════════════════════════════════════════════════════════════════════════════╝
+    listener:
+      # Acknowledge modu: record (her mesaj icin) veya batch (batch icin)
+      ack-mode: record
+      # Container type: single (tek thread) veya concurrent (paralel)
+      type: single
+      # Hata durumunda container'i durdurma
+      missing-topics-fatal: false
+
+# ─────────────────────────────────────────────────────────────────────────────────
+# EUREKA CLIENT AYARLARI
+# ─────────────────────────────────────────────────────────────────────────────────
+eureka:
+  client:
+    serviceUrl:
+      defaultZone: http://localhost:8761/eureka/
+    registryFetchIntervalSeconds: 5
+  instance:
+    preferIpAddress: true
+    instanceId: ${spring.application.name}:${server.port}
+
+# ─────────────────────────────────────────────────────────────────────────────────
+# LOGGING
+# ─────────────────────────────────────────────────────────────────────────────────
+logging:
+  level:
+    # Kafka consumer loglari
+    org.apache.kafka: INFO
+    org.springframework.kafka: INFO
+    # Uygulama loglari
+    com.ing.analytics: DEBUG

@@ -1,0 +1,77 @@
+# ╔══════════════════════════════════════════════════════════════════════════════╗
+# ║                    EUREKA SERVER CONFIGURATION                                ║
+# ╠══════════════════════════════════════════════════════════════════════════════╣
+# ║ Eureka Server'in yapilandirma dosyasi.                                       ║
+# ║ Tek instance (standalone) modda calisacak sekilde ayarlanmis.                ║
+# ╚══════════════════════════════════════════════════════════════════════════════╝
+
+server:
+  port: 8761  # Eureka'nin standart portu
+
+spring:
+  application:
+    name: discovery-service
+
+# ─────────────────────────────────────────────────────────────────────────────────
+# EUREKA SERVER AYARLARI
+# ─────────────────────────────────────────────────────────────────────────────────
+eureka:
+  instance:
+    # Bu sunucunun hostname'i
+    hostname: localhost
+
+  client:
+    # ╔════════════════════════════════════════════════════════════════════════════╗
+    # ║ ONEMLI AYARLAR                                                             ║
+    # ╠════════════════════════════════════════════════════════════════════════════╣
+    # ║ Eureka Server'in KENDISINI Eureka'ya kaydetmemesi icin:                    ║
+    # ║ - registerWithEureka: false                                                ║
+    # ║ - fetchRegistry: false                                                     ║
+    # ║                                                                            ║
+    # ║ Eger bu ayarlar true olursa, Eureka Server kendini client olarak          ║
+    # ║ kaydetmeye calisir ve hata alir (tek instance modda).                     ║
+    # ╚════════════════════════════════════════════════════════════════════════════╝
+
+    # Eureka Server kendini kaydetmesin
+    # (Sadece client'lar kaydolur, server degil)
+    registerWithEureka: false
+
+    # Eureka Server registry'yi fetch etmesin
+    # (Client'lar diger servisleri bulmak icin fetch eder)
+    fetchRegistry: false
+
+    # Eureka Server URL'i
+    # High Availability icin birden fazla URL verilebilir
+    serviceUrl:
+      defaultZone: http://${eureka.instance.hostname}:${server.port}/eureka/
+
+  server:
+    # ╔════════════════════════════════════════════════════════════════════════════╗
+    # ║ SELF-PRESERVATION MODE                                                     ║
+    # ╠════════════════════════════════════════════════════════════════════════════╣
+    # ║ Eureka, ag sorunlarinda servisleri koruma altina alir.                     ║
+    # ║                                                                            ║
+    # ║ Senaryo: Ag sorunu var, heartbeat'ler gelmiyor                            ║
+    # ║ - Normal mod: Heartbeat gelmeyen servisler "down" isaretlenir              ║
+    # ║ - Self-preservation: Servisler "down" isaretlenmez                         ║
+    # ║                                                                            ║
+    # ║ Neden? Ag sorunu duzeldikten sonra servisler tekrar "up" olmali.          ║
+    # ║ Yanlis "down" isaretlemesi gereksiz failover'a neden olur.                ║
+    # ║                                                                            ║
+    # ║ Development'ta kapatmak faydali (servisleri hemen gormek icin)            ║
+    # ║ Production'da ACIK olmali!                                                ║
+    # ╚════════════════════════════════════════════════════════════════════════════╝
+    enableSelfPreservation: false
+
+    # Registry'nin ne siklikla temizlenecegi (ms)
+    # Down olan servisler bu sure sonra silinir
+    evictionIntervalTimerInMs: 5000
+
+# ─────────────────────────────────────────────────────────────────────────────────
+# LOGLAMA
+# ─────────────────────────────────────────────────────────────────────────────────
+logging:
+  level:
+    # Eureka loglarini gormek icin
+    com.netflix.eureka: INFO
+    com.netflix.discovery: INFO

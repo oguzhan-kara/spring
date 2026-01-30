@@ -1,0 +1,172 @@
+# ╔══════════════════════════════════════════════════════════════════════════════╗
+# ║                    API GATEWAY CONFIGURATION                                  ║
+# ╠══════════════════════════════════════════════════════════════════════════════╣
+# ║ Spring Cloud Gateway routing ve filter yapilandirmasi.                        ║
+# ╚══════════════════════════════════════════════════════════════════════════════╝
+
+server:
+  port: 8090  # Gateway portu (frontend buraya baglanir)
+
+spring:
+  application:
+    name: api-gateway
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # GATEWAY ROUTING CONFIGURATION
+  # ─────────────────────────────────────────────────────────────────────────────
+  #
+  # ROUTE NEDIR?
+  # ============
+  # Gelen istegin hangi servise yonlendirilecegini belirler.
+  #
+  # ROUTE YAPISI:
+  # - id: Benzersiz route ismi
+  # - uri: Hedef servis (lb:// = load balanced)
+  # - predicates: Esleme kosullari
+  # - filters: Istek/response uzerinde degisiklikler
+  #
+  cloud:
+    gateway:
+      # ╔══════════════════════════════════════════════════════════════════════════╗
+      # ║                           ROUTES                                          ║
+      # ╚══════════════════════════════════════════════════════════════════════════╝
+      routes:
+
+        # ─────────────────────────────────────────────────────────────────────────
+        # ACCOUNT SERVICE ROUTE
+        # ─────────────────────────────────────────────────────────────────────────
+        #
+        # Gelen istek: GET http://localhost:8090/api/accounts
+        # Yonlendirilen: GET http://account-service/api/accounts
+        #
+        - id: account-service
+          # lb:// = Load Balanced (Eureka'dan adres alir)
+          # account-service = Eureka'daki servis adi
+          uri: lb://account-service
+          predicates:
+            # Path Predicate: URL path eslemesi
+            # /api/accounts/** = /api/accounts ile baslayan tum istekler
+            - Path=/api/accounts/**
+          filters:
+            # ╔════════════════════════════════════════════════════════════════════╗
+            # ║ FILTERS (Filtreler)                                                ║
+            # ╠════════════════════════════════════════════════════════════════════╣
+            # ║ Pre-filters: Istek servise gitmeden once calisir                   ║
+            # ║ Post-filters: Response client'a donmeden once calisir              ║
+            # ╚════════════════════════════════════════════════════════════════════╝
+
+            # Her istege X-Gateway-Request-Id header'i ekle
+            - AddRequestHeader=X-Gateway-Request-Id, ${random.uuid}
+
+            # Response'a gateway bilgisi ekle
+            - AddResponseHeader=X-Gateway-Service, api-gateway
+
+        # ─────────────────────────────────────────────────────────────────────────
+        # TRANSACTION SERVICE ROUTE
+        # ─────────────────────────────────────────────────────────────────────────
+        - id: transaction-service
+          uri: lb://transaction-service
+          predicates:
+            - Path=/api/transactions/**
+          filters:
+            - AddRequestHeader=X-Gateway-Request-Id, ${random.uuid}
+            - AddResponseHeader=X-Gateway-Service, api-gateway
+
+        # ─────────────────────────────────────────────────────────────────────────
+        # NOTIFICATION SERVICE ROUTE
+        # ─────────────────────────────────────────────────────────────────────────
+        - id: notification-service
+          uri: lb://notification-service
+          predicates:
+            - Path=/api/notifications/**
+          filters:
+            - AddRequestHeader=X-Gateway-Request-Id, ${random.uuid}
+            - AddResponseHeader=X-Gateway-Service, api-gateway
+
+      # ╔══════════════════════════════════════════════════════════════════════════╗
+      # ║                     GLOBAL CORS CONFIGURATION                             ║
+      # ╠══════════════════════════════════════════════════════════════════════════╣
+      # ║ CORS (Cross-Origin Resource Sharing)                                      ║
+      # ║                                                                           ║
+      # ║ Tarayicilar guvenlik icin farkli origin'den gelen istekleri engeller.    ║
+      # ║ Frontend (localhost:5173) -> Gateway (localhost:8090) = Farkli origin    ║
+      # ║                                                                           ║
+      # ║ CORS ayarlari ile bu kisitlamayi gevsetiyoruz.                           ║
+      # ╚══════════════════════════════════════════════════════════════════════════╝
+      globalcors:
+        corsConfigurations:
+          '[/**]':
+            # Izin verilen origin'ler
+            allowedOrigins:
+              - "http://localhost:5173"  # React frontend
+              - "http://localhost:3000"  # Alternatif React port
+            # Izin verilen HTTP metodlari
+            allowedMethods:
+              - GET
+              - POST
+              - PUT
+              - PATCH
+              - DELETE
+              - OPTIONS
+            # Izin verilen header'lar
+            allowedHeaders:
+              - "*"
+            # Expose edilecek header'lar (frontend'in gorebilecegi)
+            exposedHeaders:
+              - "X-Gateway-Service"
+              - "X-Gateway-Request-Id"
+            # Credentials (cookie, authorization header) izni
+            allowCredentials: true
+            # Pre-flight cache suresi (saniye)
+            maxAge: 3600
+
+      # Discovery ile otomatik route olusturma (opsiyonel)
+      # Eureka'daki her servis icin otomatik route olusturur
+      # /service-name/** -> lb://service-name
+      discovery:
+        locator:
+          enabled: false  # Manuel route tanimlamayi tercih ediyoruz
+          lowerCaseServiceId: true
+
+# ─────────────────────────────────────────────────────────────────────────────────
+# EUREKA CLIENT CONFIGURATION
+# ─────────────────────────────────────────────────────────────────────────────────
+eureka:
+  client:
+    serviceUrl:
+      defaultZone: http://localhost:8761/eureka/
+    # Registry'yi ne siklikta fetch edecek (saniye)
+    registryFetchIntervalSeconds: 5
+  instance:
+    # Eureka dashboard'da IP adresi goster
+    preferIpAddress: true
+
+# ─────────────────────────────────────────────────────────────────────────────────
+# ACTUATOR (Monitoring)
+# ─────────────────────────────────────────────────────────────────────────────────
+#
+# Actuator endpoint'leri:
+# - /actuator/health : Saglik kontrolu
+# - /actuator/gateway/routes : Tum route'lari listele
+# - /actuator/gateway/refresh : Route'lari yenile
+#
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, gateway
+  endpoint:
+    gateway:
+      enabled: true
+
+# ─────────────────────────────────────────────────────────────────────────────────
+# LOGGING
+# ─────────────────────────────────────────────────────────────────────────────────
+logging:
+  level:
+    # Gateway debug loglari
+    org.springframework.cloud.gateway: DEBUG
+    # Eureka client loglari
+    com.netflix.discovery: INFO
+    # Reactor Netty loglari (HTTP istekleri)
+    reactor.netty: INFO

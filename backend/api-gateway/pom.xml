@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0
+         https://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <!--
+    ╔══════════════════════════════════════════════════════════════════════════════╗
+    ║                           API GATEWAY                                         ║
+    ╠══════════════════════════════════════════════════════════════════════════════╣
+    ║ API Gateway, microservice mimarisinde TEK GIRIS NOKTASIDIR.                 ║
+    ║ Tum client istekleri buradan gecer ve ilgili servise yonlendirilir.         ║
+    ╚══════════════════════════════════════════════════════════════════════════════╝
+
+    API GATEWAY NEDIR?
+    ==================
+
+    Bir "kapi gorevlisi" gibi dusun:
+    - Kim geldi? (Authentication)
+    - Nereye gidecek? (Routing)
+    - Cok mu geliyor? (Rate Limiting)
+    - Ne yapti? (Logging)
+
+    ┌─────────────┐
+    │   Client    │
+    │  (Frontend) │
+    └──────┬──────┘
+           │
+           ▼
+    ┌─────────────────────────────────────────────────┐
+    │              API GATEWAY                         │
+    │  ┌─────────┐ ┌─────────┐ ┌─────────┐ ┌───────┐ │
+    │  │ Routing │ │  Auth   │ │  Rate   │ │ CORS  │ │
+    │  │         │ │  Check  │ │ Limit   │ │       │ │
+    │  └─────────┘ └─────────┘ └─────────┘ └───────┘ │
+    └──────────────────────┬──────────────────────────┘
+                           │
+         ┌─────────────────┼─────────────────┐
+         ▼                 ▼                 ▼
+    ┌─────────┐      ┌─────────┐      ┌─────────┐
+    │ Account │      │  Trans  │      │  Notif  │
+    │ Service │      │ Service │      │ Service │
+    └─────────┘      └─────────┘      └─────────┘
+
+    NEDEN API GATEWAY?
+    ==================
+
+    1. SINGLE ENTRY POINT (Tek Giris Noktasi)
+       - Client sadece Gateway'i bilir
+       - Backend servislerin IP/portunu bilmez
+       - Servis degisiklikleri client'i etkilemez
+
+    2. CROSS-CUTTING CONCERNS
+       - Authentication/Authorization
+       - Rate Limiting
+       - Logging
+       - CORS
+       - Request/Response transformation
+
+    3. LOAD BALANCING
+       - Ayni servisin birden fazla instance'i varsa
+       - Istekleri dagitir
+
+    4. SECURITY
+       - Backend servisler public'e acik olmak zorunda degil
+       - Sadece Gateway public'e acik
+       - Firewall kurallarini basitlestir
+
+    SPRING CLOUD GATEWAY vs ZUUL
+    ============================
+
+    Zuul (Netflix - eski):
+    - Blocking I/O
+    - Servlet-based
+    - Spring MVC uzerine kurulu
+
+    Spring Cloud Gateway (yeni):
+    - Non-blocking I/O
+    - Reactive (WebFlux)
+    - Daha performansli
+    - ONERILEN!
+    -->
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.2.0</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.ing</groupId>
+    <artifactId>api-gateway</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+    <name>API Gateway</name>
+    <description>Spring Cloud Gateway - API Gateway for ING Microservices</description>
+
+    <properties>
+        <java.version>17</java.version>
+        <spring-cloud.version>2023.0.0</spring-cloud.version>
+    </properties>
+
+    <dependencies>
+        <!--
+        SPRING CLOUD GATEWAY
+        ====================
+        Reactive gateway implementation.
+        WebFlux (non-blocking) uzerine kurulu.
+
+        Temel kavramlar:
+        - Route: Istek nereye gidecek?
+        - Predicate: Bu route ne zaman eslesecek?
+        - Filter: Istek/response uzerinde ne yapilacak?
+        -->
+        <dependency>
+            <groupId>org.springframework.cloud</groupId>
+            <artifactId>spring-cloud-starter-gateway</artifactId>
+        </dependency>
+
+        <!--
+        EUREKA CLIENT
+        ==============
+        Gateway'in Eureka'ya kaydolmasi ve
+        diger servisleri bulmasi icin.
+
+        Servis adlari ile routing yapabilmek icin SART!
+        lb://account-service seklinde kullanim
+        -->
+        <dependency>
+            <groupId>org.springframework.cloud</groupId>
+            <artifactId>spring-cloud-starter-netflix-eureka-client</artifactId>
+        </dependency>
+
+        <!--
+        ACTUATOR
+        =========
+        Monitoring ve yonetim endpoint'leri.
+        /actuator/health, /actuator/gateway/routes vb.
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+    </dependencies>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework.cloud</groupId>
+                <artifactId>spring-cloud-dependencies</artifactId>
+                <version>${spring-cloud.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+</project>
